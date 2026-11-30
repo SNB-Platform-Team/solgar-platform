@@ -5005,6 +5005,12 @@ def pharmacy_corner_log_api(request):
     })
 
 
+# Bir ekipman kaydina yuklenebilecek MAKSIMUM fotograf sayisi. Hem yeni kayit
+# (save) hem guncelleme (update) bu sinira uyar. Frontend de ayni siniri
+# uygular ama API dogrudan cagrilabildigi icin server tarafinda zorunludur.
+_EQUIP_MAX_PHOTOS = 2
+
+
 @api_view(["POST"])
 @permission_classes([IsEquipmentDemoUser])  # Оборудование DEMO: sadece Olga + Caner
 def pharmacy_equipment_save_api(request):
@@ -5043,6 +5049,15 @@ def pharmacy_equipment_save_api(request):
         return Response(
             {"error": "Для этого промо необходимо выбрать имидж."}, status=400)
 
+    # Foto siniri: yeni kayitta en fazla 2 fotograf. Kayit OLUSTURULMADAN once
+    # reddet (yoksa ekipman kaydi olusup fotolar atilirdi). Frontend de sinirli
+    # ama API dogrudan cagrilabildigi icin server tarafinda zorunlu.
+    files = request.FILES.getlist("photos")
+    if len(files) > _EQUIP_MAX_PHOTOS:
+        return Response(
+            {"error": f"Можно загрузить не более {_EQUIP_MAX_PHOTOS} фотографий."},
+            status=400)
+
     legacy_pid = _legacy_pharmacy_id(obj_id, brand_key)
     if legacy_pid is None:
         return Response({"error": "Аптека не найдена."}, status=404)
@@ -5055,7 +5070,7 @@ def pharmacy_equipment_save_api(request):
                         getattr(request.user, "username", "") or ""),
         )
         # Fotograflar -> Blob (yapilandirilmissa). Yoksa kayit fotosuz olusur.
-        files = request.FILES.getlist("photos")
+        # files yukarida okundu + 2 sinir kontrolu yapildi.
         if files and _blob.blob_configured():
             for f in files:
                 data = f.read()
@@ -5194,11 +5209,18 @@ def pharmacy_equipment_update_api(request):
 
     new_files = request.FILES.getlist("photos")
 
-    # Silme + ekleme SONRASI kac foto kalacak? En az 1 olmali.
+    # Silme + ekleme SONRASI kac foto kalacak? En az 1, en fazla 2 olmali.
     remaining = [p for p in eq.photos.all() if p.id not in del_ids]
-    if len(remaining) + len(new_files) < 1:
+    _final_count = len(remaining) + len(new_files)
+    if _final_count < 1:
         return Response(
             {"error": "Необходимо хотя бы одно фото с места установки."},
+            status=400)
+    # Ust sinir: mevcut (silinmeyen) + yeni eklenen toplami 2'yi gecemez.
+    # Ornek: 1 mevcut foto varken 2 yeni eklenmeye calisilirsa 3 olur -> red.
+    if _final_count > _EQUIP_MAX_PHOTOS:
+        return Response(
+            {"error": f"Можно загрузить не более {_EQUIP_MAX_PHOTOS} фотографий."},
             status=400)
 
     try:
