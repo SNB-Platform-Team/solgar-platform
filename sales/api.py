@@ -3008,6 +3008,13 @@ def _ph_match_sheet(sheet_name, names):
     for n in names:
         if (n or "").strip() == _t:
             return n
+    # Son care: buyuk/kucuk harf duyarsiz (strip + lower). Ayni sayfa adi
+    # dosyalar arasi farkli yazilabiliyor (VASHA№1: 'Продажи-Остатки' vs
+    # 'продажи-остатки'); tek bir get_stock_sheet eslemesi ikisini de bulsun.
+    _tl = _t.lower()
+    for n in names:
+        if (n or "").strip().lower() == _tl:
+            return n
     return None
 
 

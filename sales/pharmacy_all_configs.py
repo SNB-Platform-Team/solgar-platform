@@ -493,6 +493,13 @@ _VERTICAL_STOCK_SHEETS = [
     # GARMONIYA_ZDOROVIYA: cok-sayfali (Продажи/Остатки/Закуп); stok 'Остатки'.
     # Aktif sayfa 'Продажи' oldugu icin acikca secmek gerekir.
     ("GARMONIYA_ZDOROVIYA", "Остатки"),
+    # VASHA№1: cok-sayfali; satis+stok AYNI sayfada ('Продажи-Остатки', stok
+    # sutunu 'Остаток кол-во СА'). STOCK dosyasinda ilk sayfa 'Закупки' (alim,
+    # yanlis); dogru sayfa acikca secilir. Sayfa adi dosyalar arasi buyuk/
+    # kucuk farkli ('Продажи-Остатки' vs 'продажи-остатки') -> _ph_match_sheet
+    # case-insensitive bulur. 'Ост Солгар'/'ОСТ НБ' kopya sayfalari da var;
+    # Продажи-Остатки tum markalari icerir.
+    ("VASHA", "Продажи-Остатки"),
 ]
 
 
