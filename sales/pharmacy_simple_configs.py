@@ -129,7 +129,20 @@ SIMPLE_CONFIGS = {
     "MAGNIT": _sv("MAGNIT", 'Номенклатура', 'Магазин / комиссионер.Адрес склада', 'Количество', 'Продано, руб', '', '', '', '', 'Продано, руб'),
     "MAKSAVIT": _sv("MAKSAVIT", 'Номенклатура', 'Подразделение компании', 'Количество уп.', '', '', '', '', '', 'Количество уп.'),
     "HAMAL": _sv("HAMAL", 'Название товара', 'Аптеки', 'Кол-во товара', 'Сумма закупки с НДС', '', '', '', '', 'Сумма закупки с НДС'),
-    "GUBERNSKY_APTEK": _sv("GUBERNSKY_APTEK", 'Наименование ЛС', 'Наименование аптеки', 'Общий итог', '', '', '', '', '', 'Общий итог'),
+    # GUBERNSKY_APTEK: SALES ve STOCK farkli dosyalar, AYNI urun/aptek
+    # basliklari ama farkli miktar sutunu.
+    #   SALES (.xls): baslik satir 3'te, distributor sutunlari + 'Общий итог'
+    #     (satis toplami, count).
+    #   STOCK (.xlsx): aktif sayfa 'продажи', baslik satir 2'de; stok sutunu
+    #     dosyalar arasi FARKLI yazim: Agustos 'Остатки Кол-во', Eylul 'остатки'
+    #     (kucuk). rem_count='Остатки Кол-во|остатки' (_hmatch '|' alternatifi +
+    #     case-insensitive). is_stock modunda 'Общий итог' bos -> stok rem_count'
+    #     tan (остатки) okunur. last_column her iki dosyanin da son sutununu
+    #     kapsar ki baslik taramasi dogru yerde dursun.
+    # pharmacy basligi SALES'te 'Наименование аптеки' (и), STOCK'ta
+    # 'Наименование аптека' (а, typo) -> iki yazimi da yakala, yoksa STOCK'ta
+    # pharmacy col0'a (Филиал) duserdi.
+    "GUBERNSKY_APTEK": _sv("GUBERNSKY_APTEK", 'Наименование ЛС', 'Наименование аптеки|Наименование аптека', 'Общий итог', '', '', '', 'Остатки Кол-во|остатки', '', 'Общий итог|Остатки Кол-во|остатки'),
     "POLZA.RU": _sv("POLZA.RU", 'Продукт', '', 'Сумма по полю Продано шт.', '', '', '', '', '', 'Сумма по полю Продано шт.'),
     "EDELVES": _sv("EDELVES", 'Наименование', 'Аптека', 'Количество продаж, шт', '', '', '', '', '', 'Количество продаж, шт'),
     # FARMLEND: 'Аптека' kolonu aptek KODU (sayi), eczane ADRESI 'Адрес'

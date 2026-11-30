@@ -500,6 +500,11 @@ _VERTICAL_STOCK_SHEETS = [
     # case-insensitive bulur. 'Ост Солгар'/'ОСТ НБ' kopya sayfalari da var;
     # Продажи-Остатки tum markalari icerir.
     ("VASHA", "Продажи-Остатки"),
+    # GUBERNSKY_APTEK STOCK: cok-sayfali (продажи/закупки); stok verisi
+    # 'продажи' sayfasinda (stok sutunu 'Остатки Кол-во'/'остатки'). Ilk sayfa
+    # zaten 'продажи' ama acikca secmek garantili (Eylul'de sayfa adi 'продажи '
+    # sonda bosluklu -> _ph_match_sheet strip + case-insensitive bulur).
+    ("GUBERNSKY_APTEK", "продажи"),
 ]
 
 
