@@ -62,7 +62,6 @@ def HasScreen(screen_code: str):
     return _HasScreen
 
 
-
 def HasAnyScreen(*screen_codes: str):
     """Build a DRF permission class requiring ANY of `screen_codes`.
 
@@ -118,6 +117,25 @@ EQUIPMENT_DEMO_EMAILS = frozenset({
     # Yonetici (iki hesabi da: hangisiyle girerse Оборудование'yi gorsun).
     "hkayakutlu@solgarvitamin.ru",
     "h.kayakutlu@aztekteknoloji.com",
+    # 30.11.2026: territory_manager saha ekibine acildi (Оборудование'yi
+    # tablodan secip ekle/duzenle/sil yapabilsinler). Email whitelist ile
+    # secici erisim; demo bitince HasScreen('EQUIPMENT') desenine donulebilir.
+    "tmulinova@solgarvitamin.ru",
+    "vsergeenkova@naturesbounty.ru",
+    "asaltikov@solgarvitamin.ru",
+    "ynechaeva@solgarvitamin.ru",
+    "dikbolov@naturesbounty.ru",
+    "iomilaeva@solgarvitamin.ru",
+    "sreshneva@solgarvitamin.ru",
+    "akiseleva@solgarvitamin.ru",
+    "vstepanova@solgarvitamin.ru",
+    "dselivanova@solgarvitamin.ru",
+    "mchumak@solgarvitamin.ru",
+    "atikhomirova@solgarvitamin.ru",
+    "ishcherbatykh@solgarvitamin.ru",
+    "tdrozdova@solgarvitamin.ru",
+    "ymrasova@solgarvitamin.ru",
+    "smarchenkov@solgarvitamin.ru",
 })
 
 
