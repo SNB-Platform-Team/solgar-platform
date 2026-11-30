@@ -149,6 +149,15 @@ _g('FARMACEVTPLYUS', {'product': 'Товар', 'pharmacy': 'Аптека', 'coun
 # ariyordu -> bu dosyada yok, stok 0 geliyordu). lastColumn='На складе': urun+
 # adres solunda, stok okununca taramayi orada durdurmak guvenli.
 _g('FARMACEVTPLYUSSTOCK', {'product': 'Наименование товара', 'pharmacy': 'Адрес', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': 'На складе', 'remAmount': 'Цена с НДС', 'subgroup': '', 'lastColumn': 'На складе'})
+# MAGNIT STOCK: cok-sayfali dosya; stok 'Лист1' sayfasinda (ust 4 satir meta/
+# bos, baslik satiri 4'te). Agustos dosyasinda ayrica 'Ост Солгар'/'Ост НБ'
+# marka-ayrik KOPYA sayfalari var; Лист1 TUM markalari icerir (marka urun
+# adindan belirlenir) -> tek sayfa yeterli, cift sayim olmaz. Basliklar:
+# Артикул|Номенклатура|Брендовладелец|Конечный остаток|Формат склада|...|
+# Склад|Адрес склада. Stok adedi 'Конечный остаток'. get_stock_sheet bu
+# chain icin 'Лист1' dondurur (ilk/aktif sayfa zaten Лист1 ama acikca secmek
+# marka-kopya sayfalarina kaymayi onler).
+_g('MAGNITSTOCK', {'product': 'Номенклатура', 'pharmacy': 'Адрес склада', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': 'Конечный остаток', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Адрес склада'})
 _g('BLPLANETZDOROVYIA', {'product': 'Товар', 'pharmacy': 'Аптека', 'count': 'Май продажи', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': 'Остаток', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Остаток'})
 _g('BLDOCTORVREMYA', {'product': 'Товар', 'pharmacy': 'Аптека', 'count': 'Май продажи', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': 'Остаток', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Остаток'})
 _g('EKONOM', {'product': 'Наименование ИнфоАптека', 'pharmacy': '', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Наименование ИнфоАптека'})
@@ -462,6 +471,9 @@ def get_stock_sheet(chain_or_file):
 # get_stock_sheet bu sayfayi _ph_open_sheet'e verir. En uzun anahtar once.
 _VERTICAL_STOCK_SHEETS = [
     ("FARMACEVT_PLYUS", "Остатки"),
+    # MAGNIT: stok 'Лист1'de (tum markalar). 'Ост Солгар'/'Ост НБ' kopya
+    # sayfalarina kaymamak icin Лист1 acikca secilir.
+    ("MAGNIT", "Лист1"),
 ]
 
 
