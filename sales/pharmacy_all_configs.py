@@ -142,7 +142,13 @@ _g('MAKSAVITSTOCK', {'product': 'Номенклатура', 'pharmacy': 'Под�
 _g('APTECHNJMIR', {'product': 'Product', 'pharmacy': 'PharmacyAddress', 'count': 'Count', 'amount': 'Amount', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Amount'})
 _g('VOLGOFARM', {'product': 'Наименование', 'pharmacy': 'Фактический адрес аптеки', 'count': 'Проданные упаковки', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Проданные упаковки'})
 _g('FARMACEVTPLYUS', {'product': 'Товар', 'pharmacy': 'Аптека', 'count': 'Продажи упаковки', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Товар'})
-_g('FARMACEVTPLYUSSTOCK', {'product': 'Наименование товара', 'pharmacy': 'Адрес', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': 'Остаток', 'remAmount': 'Цена пост с НДС', 'subgroup': '', 'lastColumn': 'Цена пост с НДС'})
+# FARMACEVT_PLYUS STOCK: cok-sayfali dosya; stok verisi 'Остатки' sayfasinda
+# (get_stock_sheet bu sayfayi secer). Basliklar: Аптека|Филиал|Адрес|
+# Наименование товара|Штрих-код|Дата поступления|На складе|Цена с НДС|Серия|
+# Годен до. Stok adedi 'На складе' (eski config 'Остаток'/'Цена пост с НДС'
+# ariyordu -> bu dosyada yok, stok 0 geliyordu). lastColumn='На складе': urun+
+# adres solunda, stok okununca taramayi orada durdurmak guvenli.
+_g('FARMACEVTPLYUSSTOCK', {'product': 'Наименование товара', 'pharmacy': 'Адрес', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': 'На складе', 'remAmount': 'Цена с НДС', 'subgroup': '', 'lastColumn': 'На складе'})
 _g('BLPLANETZDOROVYIA', {'product': 'Товар', 'pharmacy': 'Аптека', 'count': 'Май продажи', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': 'Остаток', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Остаток'})
 _g('BLDOCTORVREMYA', {'product': 'Товар', 'pharmacy': 'Аптека', 'count': 'Май продажи', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': 'Остаток', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Остаток'})
 _g('EKONOM', {'product': 'Наименование ИнфоАптека', 'pharmacy': '', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Наименование ИнфоАптека'})
@@ -441,7 +447,22 @@ def get_stock_sheet(chain_or_file):
     for _sk in sorted(STOCK_MATRIX_CONFIGS, key=lambda k: len(_norm_key(k)), reverse=True):
         if _norm_key(_sk) in nhay:
             return STOCK_MATRIX_CONFIGS[_sk].get("sheet")
+    # Vertical (SIMPLE/GENERIC) stok dosyalari icin sabit stok sayfasi esleme.
+    # Cok-sayfali dosyada ilk sayfa (Закупки...) yanlis; stok ayri sayfada.
+    # FARMACEVT_PLYUS: stok 'Остатки' sayfasinda (Закупки/Продажи sayfalari
+    # ARASINDA; ilk sayfa Закупки oldugu icin acikca secmek gerekir).
+    for _key, _sheet in _VERTICAL_STOCK_SHEETS:
+        if _norm_key(_key) in nhay:
+            return _sheet
     return None
+
+
+# Vertical stok dosyalarinda okunacak SABIT sayfa adi (chain-adi -> sayfa).
+# Cok-sayfali dosyalarda ilk/aktif sayfa yanlis olabilir; is_stock modunda
+# get_stock_sheet bu sayfayi _ph_open_sheet'e verir. En uzun anahtar once.
+_VERTICAL_STOCK_SHEETS = [
+    ("FARMACEVT_PLYUS", "Остатки"),
+]
 
 
 def all_chains():
