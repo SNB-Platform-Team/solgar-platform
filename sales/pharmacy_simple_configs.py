@@ -139,7 +139,16 @@ SIMPLE_CONFIGS = {
     # Cozum: pharmacy='Адрес' + pharmacy_prefix='Нас.Пункт' -> parser sehri
     # adresin onune ekler ("Казань, Голубятникова ул., 5"). city bosaltildi:
     # sehir artik pharmacy icinde, ayrica city kolonunda tekrar edilmesin.
-    "FARMLEND": _sv("FARMLEND", 'Product', 'Адрес', 'ПРОДАЖИ УП', '', '', '', '', '', 'ПРОДАЖИ УП', pharmacy_prefix='Нас.Пункт'),
+    #
+    # SALES ve STOCK dosyalari AYNI 7-sutun formati; tek fark URUN basligi:
+    # satis dosyasi 'Product', stok dosyasi 'DM - NAME'. product='Product|
+    # DM - NAME' ile ikisi de yakalanir (_hmatch '|' alternatifini destekler).
+    # count='ПРОДАЖИ УП' (satis), rem_count='ТМЗ УП' (stok). STOCK dosyasinda
+    # 'ПРОДАЖИ УП' cogu bos, 'ТМЗ УП' dolu -> is_stock modunda upload COUNT=0
+    # gorup REMAINING_COUNT'tan (ТМЗ УП) stok okur. last_column='ТМЗ УП' (en
+    # SAGDAKI sutun): 'ПРОДАЖИ УП' verilseydi parser baslik taramasini onda
+    # durdurur (break_for) ve sagindaki 'ТМЗ УП' kolonunu goremezdi.
+    "FARMLEND": _sv("FARMLEND", 'Product|DM - NAME', 'Адрес', 'ПРОДАЖИ УП', '', '', '', 'ТМЗ УП', '', 'ТМЗ УП', pharmacy_prefix='Нас.Пункт'),
     # GARMONIYA: eczane ADRESI 'Адрес' kolonunda (Тюмень, Новгородская, 9Б);
     # 'Аптека' kolonu aptek ADI (Тмн Аптека №24). Diger setlerdeki gibi
     # pharmacy=ADRES olsun; ayri sehir kolonu yok (Адрес sehri de iceriyor),
