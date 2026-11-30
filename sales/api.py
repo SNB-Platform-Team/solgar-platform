@@ -2221,6 +2221,22 @@ def me_api(request):
         # Coklu ulke kisiti bilgisi (frontend ulke dropdown'unu buna gore
         # kilitler/sinirlar). mode: all/only/except; countries: ilgili liste.
         _cmode, _ccountries = _user_country_filter(request.user)
+
+        # Оборудование (ekipman) DEMO erisimi: frontend butonu/bolumu bu flag'e
+        # gore gosterir. TEK KAYNAK backend (EQUIPMENT_DEMO_EMAILS); email
+        # listesi frontend'de tekrar tutulmasin -> me/ uzerinden ogrenilsin.
+        # IsEquipmentDemoUser ile AYNI mantik (superuser VEYA whitelist email).
+        _can_equipment = False
+        try:
+            from authorization.permissions import EQUIPMENT_DEMO_EMAILS
+            if getattr(request.user, "is_superuser", False):
+                _can_equipment = True
+            else:
+                _em = (getattr(request.user, "email", "") or "").strip().lower()
+                _can_equipment = _em in EQUIPMENT_DEMO_EMAILS
+        except Exception:
+            _can_equipment = False
+
         return Response({
             "authenticated": True,
             "username": request.user.username,
@@ -2232,6 +2248,8 @@ def me_api(request):
             "allowed_countries": _ccountries,    # only/except'te ilgili liste
             "medrep_name": medrep_name,
             "screens": screens,
+            # Оборудование demo erisimi (True ise frontend ekipman bolumunu gosterir).
+            "can_equipment": _can_equipment,
         })
     return Response({"authenticated": False})
 
