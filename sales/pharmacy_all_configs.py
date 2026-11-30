@@ -292,6 +292,16 @@ STOCK_MATRIX_CONFIGS = {
     "ЭМИТИ": {"product_axis": "col", "product_index": 0, "aptek_index": 3,
               "data_start_row": 4, "data_start_col": 1,
               "skip_last_col": True, "skip_last_row": True},
+    # ZDOROVOE STOCK: PIVOT, cok-sayfali; stok 'Остатки' sayfasinda. col0=urun
+    # (Наименование товара), row0=eczane basliklari (Аптека №01+), row1=ALT-
+    # BASLIK sirket adlari (ООО..., VERI DEGIL -> data_start_row=2 ile atlanir),
+    # veri row2+. col=son 'Итого'(SKIP), son satir='Итого'(SKIP). SALES
+    # (Продажи sayfasi) FARKLI: orada sirket alt-basligi YOK, veri row1'den
+    # (ayri MATRIX_CONFIGS['ZDOROVOE'], data_start_row=1). Bu yuzden STOCK icin
+    # ayri config: aptek basliklari row0, veri row2.
+    "ZDOROVOE": {"product_axis": "col", "product_index": 0, "aptek_index": 0,
+                 "data_start_row": 2, "data_start_col": 1,
+                 "skip_last_col": True, "skip_last_row": True, "sheet": "Остатки"},
     # EDELVES STOCK: PIVOT (tek sheet 'TDSheet', 446 sutun). col0=Товар (urun
     # asagi), row3=eczane basliklari (col4+), row4=alt-baslik 'Остаток', veri
     # row5+. col445='Итого'(SKIP), son satir(139)='Итого'(SKIP). Hucre=stok
