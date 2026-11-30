@@ -136,6 +136,14 @@ _g('NAS', {'product': 'наименование', 'pharmacy': '', 'count': '', '
 # 'Товар'/'Аптека'/'Остаток' ariyordu -> bu dosyada yok, stok 0 geliyordu.
 # lastColumn='Адрес аптеки': urun+stok solunda, adres en sagdaki gerekli sutun.
 _g('GARMONIYAZDOROVIYASTOCK', {'product': 'Наименование товара', 'pharmacy': 'Адрес аптеки', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': 'Количество', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Адрес аптеки'})
+# TVOY_DOCTOR STOCK: tek sayfa 'default_1', vertical, 19 sutun. Basliklar
+# (satir 0): Концерн|Дата|Формат отчета|Сеть|Бренд_|код ИРИС|Наименование ИРИС|
+# Наименование позиции из МП|...|Адрес|Город|Регион|Юр лицо|ИНН|Остаток. Urun
+# 'Наименование ИРИС' (col6; 'Наименование позиции' col7 substring cakismasi
+# yok cunku 'Наименование ИРИС' onun icinde gecmez), adres 'Адрес', sehir
+# 'Город', stok 'Остаток' (son sutun). SALES dosyasi AYRI (.xls, SIMPLE
+# TVOY_DOCTOR: Аптека/Номенклатура/Количество). last_column='Остаток'.
+_g('TVOYDOCTORSTOCK', {'product': 'Наименование ИРИС', 'pharmacy': 'Адрес', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': 'Город', 'remCount': 'Остаток', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Остаток'})
 _g('VALEO', {'product': 'Отдел / Товар', 'pharmacy': '', 'count': 'Отдел / Товар', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Отдел / Товар'})
 _g('OVITA', {'product': 'Наименование', 'pharmacy': '', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Наименование'})
 _g('MONASTRIEV', {'product': 'Продукт', 'pharmacy': 'Аптека', 'count': 'Продажи', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': 'Остатки на конец периода', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Остатки на конец периода'})
