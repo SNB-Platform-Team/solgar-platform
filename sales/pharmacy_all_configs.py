@@ -292,6 +292,15 @@ STOCK_MATRIX_CONFIGS = {
     "ЭМИТИ": {"product_axis": "col", "product_index": 0, "aptek_index": 3,
               "data_start_row": 4, "data_start_col": 1,
               "skip_last_col": True, "skip_last_row": True},
+    # EDELVES STOCK: PIVOT (tek sheet 'TDSheet', 446 sutun). col0=Товар (urun
+    # asagi), row3=eczane basliklari (col4+), row4=alt-baslik 'Остаток', veri
+    # row5+. col445='Итого'(SKIP), son satir(139)='Итого'(SKIP). Hucre=stok
+    # adet. header_marker='Товар' ile DINAMIK baslik (ALOE gibi): baslik
+    # satiri bulunur, veri urun sutunu DOLU ilk satirdan baslar (bos 'Остаток'
+    # alt-baslik satiri otomatik atlanir). Satis dosyasi AYRI (.xls, vertical
+    # SIMPLE EDELVES config); bu yalniz STOCK (.xlsx) icindir.
+    "EDELVES": {"product_axis": "col", "header_marker": "Товар",
+                "skip_last_col": True, "skip_last_row": True},
 }
 
 KG_CONFIGS = {
