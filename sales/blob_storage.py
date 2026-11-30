@@ -61,6 +61,46 @@ def _container_client():
     return cc
 
 
+# Ekipman (оборудование) fotograflari icin UST SINIR cozunurluk: 1920x1080
+# (Full HD). Olga: yuklenen resim bu piksel olcusunu ASMAMALI. Daha buyuk/
+# kaliteli bir resim yuklenirse otomatik olarak bu KUTUYA SIGACAK sekilde
+# (en-boy orani korunarak) kucultulur; zaten kucukse buyutulmez. Hepsi JPG'e
+# cevrilir (Olga: jpg). Downscale yalniz ekipman fotolarinda uygulanir
+# (prefix 'equipment'); baska yukleme turleri etkilenmez.
+_EQUIP_MAX_W = 1920
+_EQUIP_MAX_H = 1080
+_EQUIP_JPEG_QUALITY = 85
+
+
+def _normalize_equipment_image(data: bytes):
+    """Ekipman fotografini 1920x1080 KUTUSUNA sigdir (oran korunur) + JPG'e
+    cevir. Donen: (yeni_bytes, 'image/jpeg', '.jpg'). Pillow yoksa ya da resim
+    acilamazsa (bozuk/desteklenmeyen) ORIJINAL veri aynen dondurulur ->
+    (data, None, None); cagiran taraf o zaman gelen content_type/uzantiyi
+    kullanir. Yani normalize BASARISIZ olsa bile upload calismaya devam eder."""
+    try:
+        from PIL import Image, ImageOps
+    except Exception:
+        return data, None, None  # Pillow yok -> orijinali kullan
+    try:
+        from io import BytesIO
+        img = Image.open(BytesIO(data))
+        # EXIF yon bilgisini uygula (telefon fotolari yan/ters gelmesin).
+        img = ImageOps.exif_transpose(img)
+        # JPG icin RGB zorunlu (PNG/HEIC alpha/palet olabilir).
+        if img.mode not in ("RGB", "L"):
+            img = img.convert("RGB")
+        # 1920x1080 KUTUSUNA sigdir (oran korunur, SADECE kucultur -> buyutmez).
+        # thumbnail max boyutu asmayacak sekilde kucultur; kucukse dokunmaz.
+        img.thumbnail((_EQUIP_MAX_W, _EQUIP_MAX_H), Image.LANCZOS)
+        out = BytesIO()
+        img.save(out, format="JPEG", quality=_EQUIP_JPEG_QUALITY, optimize=True)
+        return out.getvalue(), "image/jpeg", ".jpg"
+    except Exception:
+        # Bozuk/desteklenmeyen resim -> orijinali aynen yukle (veri kaybetme).
+        return data, None, None
+
+
 def upload_photo(data: bytes, original_name: str = "",
                  content_type: str = "application/octet-stream",
                  prefix: str = "equipment") -> tuple[str, str]:
@@ -70,7 +110,22 @@ def upload_photo(data: bytes, original_name: str = "",
     blob_name: container icindeki benzersiz ad (DB'de bu saklanir).
     url: blob'un tam URL'si (container private ise dogrudan acilmaz; erisim
          icin get_sas_url ya da proxy kullan).
+
+    Ekipman fotolari (prefix 'equipment') otomatik 1920x1080'e sigdirilir ve
+    JPG'e cevrilir (_normalize_equipment_image). Normalize basarisiz olursa
+    (Pillow yok / bozuk resim) orijinal veri yuklenir.
     """
+    # --- Ekipman fotosu normalize (1920x1080 + JPG). Sadece 'equipment'. ---
+    if (prefix or "").startswith("equipment"):
+        _norm_data, _norm_ct, _norm_ext = _normalize_equipment_image(data)
+        if _norm_ct:  # normalize basarili -> JPG verisi + content_type/uzanti
+            data = _norm_data
+            content_type = _norm_ct
+            # uzantiyi .jpg'e sabitle (orijinal ad .png olsa bile).
+            original_name = (original_name.rsplit(".", 1)[0] if original_name
+                             and "." in original_name else original_name) + ".jpg" \
+                if original_name else "photo.jpg"
+
     # Uzanti orijinal addan (yoksa content_type'tan tahmin).
     ext = ""
     if original_name and "." in original_name:
