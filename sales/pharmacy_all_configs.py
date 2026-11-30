@@ -128,7 +128,14 @@ _g('UKMEDICINEDELAVAS', {'product': 'Название', 'pharmacy': '', 'count':
 _g('UKROST', {'product': 'Наименование', 'pharmacy': '', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Наименование'})
 _g('UKMEDSERVISHORIZONTAL', {'product': 'Место хранения.Владелец', 'pharmacy': '', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': ''})
 _g('NAS', {'product': 'наименование', 'pharmacy': '', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'наименование'})
-_g('GARMONIYAZDOROVIYASTOCK', {'product': 'Товар', 'pharmacy': 'Аптека', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': 'Остаток', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Остаток'})
+# GARMONIYA_ZDOROVIYA STOCK: cok-sayfali dosya; stok 'Остатки' sayfasinda
+# (aktif sayfa 'Продажи', bu yuzden get_stock_sheet acikca 'Остатки' secer).
+# Basliklar (satir 0): Код товара|Наименование товара|Наименование
+# подразделения|Количество|...|Адрес аптеки|... Stok adedi 'Количество',
+# urun 'Наименование товара', adres 'Адрес аптеки'. Eski config
+# 'Товар'/'Аптека'/'Остаток' ariyordu -> bu dosyada yok, stok 0 geliyordu.
+# lastColumn='Адрес аптеки': urun+stok solunda, adres en sagdaki gerekli sutun.
+_g('GARMONIYAZDOROVIYASTOCK', {'product': 'Наименование товара', 'pharmacy': 'Адрес аптеки', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': 'Количество', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Адрес аптеки'})
 _g('VALEO', {'product': 'Отдел / Товар', 'pharmacy': '', 'count': 'Отдел / Товар', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Отдел / Товар'})
 _g('OVITA', {'product': 'Наименование', 'pharmacy': '', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Наименование'})
 _g('MONASTRIEV', {'product': 'Продукт', 'pharmacy': 'Аптека', 'count': 'Продажи', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': 'Остатки на конец периода', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Остатки на конец периода'})
@@ -474,6 +481,9 @@ _VERTICAL_STOCK_SHEETS = [
     # MAGNIT: stok 'Лист1'de (tum markalar). 'Ост Солгар'/'Ост НБ' kopya
     # sayfalarina kaymamak icin Лист1 acikca secilir.
     ("MAGNIT", "Лист1"),
+    # GARMONIYA_ZDOROVIYA: cok-sayfali (Продажи/Остатки/Закуп); stok 'Остатки'.
+    # Aktif sayfa 'Продажи' oldugu icin acikca secmek gerekir.
+    ("GARMONIYA_ZDOROVIYA", "Остатки"),
 ]
 
 
