@@ -1,19 +1,26 @@
 /* ============================================================
-   Solgar Platform - Django Admin theme (dark + gold)
+   Solgar Platform - Django Admin theme (dark + teal "Slate")
    Overrides the default admin look to match the main platform.
    Self-contained: no external dependencies.
+
+   NOT: Degisken isimleri (--gold*) geriye donuk uyumluluk icin
+   korundu; artik ALTIN degil TEAL (turkuaz) vurgu renkleridir.
+   Tum paleti buradaki :root degerlerinden degistirebilirsiniz.
    ============================================================ */
 
 :root {
-    --gold: #c9a84c;
-    --gold-light: #e8c96a;
-    --gold-dim: #a8873a;
-    --cream: #f5efe0;
-    --dark: #0d0b08;
-    --dark2: #1a1610;
-    --dark3: #221d15;
-    --border: rgba(201,168,76,0.22);
-    --text-dim: #9a917f;
+    /* Vurgu (eski 'gold' -> teal) */
+    --gold: #2dd4bf;          /* ana vurgu — turkuaz */
+    --gold-light: #5eead4;    /* hover/parlak */
+    --gold-dim: #0f766e;      /* koyu vurgu (buton zemini) */
+    /* Metin */
+    --cream: #e6edf3;         /* ana metin — acik slate */
+    /* Koyu zeminler — soguk slate */
+    --dark: #0f1419;          /* sayfa zemini */
+    --dark2: #161c24;         /* kart / modul zemini */
+    --dark3: #1a212b;         /* tablo basligi / alt satir */
+    --border: rgba(148,163,184,0.18);  /* noturleştirilmis slate kenarlik */
+    --text-dim: #8b97a7;      /* ikincil metin */
 }
 
 /* ---- Base ---- */
@@ -63,7 +70,7 @@ div.breadcrumbs a:hover { color: var(--gold); }
     margin-bottom: 18px;
 }
 .module h2, .module caption, .inline-group h2 {
-    background: linear-gradient(90deg, rgba(201,168,76,0.18), rgba(201,168,76,0.04));
+    background: linear-gradient(90deg, rgba(45,212,191,0.18), rgba(45,212,191,0.04));
     color: var(--gold-light);
     font-family: 'Cormorant Garamond', serif;
     font-weight: 500;
@@ -88,8 +95,8 @@ thead th {
 thead th a:link, thead th a:visited { color: var(--gold); }
 tbody tr { background: var(--dark2); }
 tbody tr:nth-child(even) { background: var(--dark3); }
-tbody tr:hover { background: rgba(201,168,76,0.07); }
-td, th { border-bottom: 1px solid rgba(201,168,76,0.08); color: var(--cream); }
+tbody tr:hover { background: rgba(45,212,191,0.07); }
+td, th { border-bottom: 1px solid rgba(45,212,191,0.08); color: var(--cream); }
 #changelist-filter {
     background: var(--dark2);
     border-left: 1px solid var(--border);
@@ -123,7 +130,7 @@ td, th { border-bottom: 1px solid rgba(201,168,76,0.08); color: var(--cream); }
 }
 
 /* ---- Forms ---- */
-.form-row { border-bottom: 1px solid rgba(201,168,76,0.08); }
+.form-row { border-bottom: 1px solid rgba(45,212,191,0.08); }
 label { color: var(--text-dim); font-size: 0.82rem; }
 input[type=text], input[type=password], input[type=email], input[type=url],
 input[type=number], input[type=tel], textarea, select, .vTextField {
