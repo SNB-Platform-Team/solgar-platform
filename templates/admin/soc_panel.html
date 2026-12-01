@@ -1,0 +1,228 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block extrahead %}{{ block.super }}
+<style>
+  .soc-wrap { max-width: 1200px; }
+  .soc-cards { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
+  .soc-card {
+    flex: 1 1 150px; min-width: 150px; border: 1px solid var(--hairline-color, #e0e0e0);
+    border-radius: 8px; padding: 14px 16px; background: var(--body-bg, #fff);
+  }
+  .soc-card .num { font-size: 26px; font-weight: 700; line-height: 1.1; }
+  .soc-card .lbl { font-size: 12px; color: #666; margin-top: 4px; }
+  .soc-card.warn  { border-color: #f0ad4e; }
+  .soc-card.warn  .num { color: #c77c11; }
+  .soc-card.crit  { border-color: #d9534f; background: #fdf3f3; }
+  .soc-card.crit  .num { color: #c9302c; }
+  .soc-alert {
+    border: 1px solid #d9534f; background: #fdeaea; color: #a94442;
+    border-radius: 8px; padding: 12px 16px; margin: 8px 0; font-weight: 600;
+  }
+  .soc-section { margin: 26px 0; }
+  .soc-section h2 { font-size: 15px; margin: 0 0 10px; border-bottom: 1px solid #eee; padding-bottom: 6px; }
+  .soc-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .soc-table th, .soc-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #f0f0f0; }
+  .soc-table th { color: #666; font-weight: 600; }
+  .soc-empty { color: #999; font-style: italic; padding: 8px 0; }
+  .soc-charts { display: flex; flex-wrap: wrap; gap: 20px; }
+  .soc-chart-box { flex: 1 1 420px; min-width: 320px; border: 1px solid #eee; border-radius: 8px; padding: 12px; }
+  .soc-chart-box h3 { font-size: 13px; margin: 0 0 8px; color: #555; }
+  .soc-mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .soc-note { color:#888; font-size:12px; margin-top:4px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="soc-wrap">
+
+  {% if soc.alerts %}
+    {% for a in soc.alerts %}
+      <div class="soc-alert">⚠ {{ a }}</div>
+    {% endfor %}
+  {% else %}
+    <div class="soc-card" style="border-color:#5cb85c;background:#f3fbf3;">
+      <div class="num" style="color:#3c763d;">✓</div>
+      <div class="lbl">Критических событий за последние 24ч не обнаружено.</div>
+    </div>
+  {% endif %}
+
+  <!-- KPI kartlari -->
+  <div class="soc-cards">
+    <div class="soc-card {% if soc.kpi.failed_24 > 20 %}warn{% endif %}">
+      <div class="num">{{ soc.kpi.failed_24 }}</div>
+      <div class="lbl">Неудачных входов (24ч)</div>
+    </div>
+    <div class="soc-card">
+      <div class="num">{{ soc.kpi.failed_7d }}</div>
+      <div class="lbl">Неудачных входов (7д)</div>
+    </div>
+    <div class="soc-card {% if soc.kpi.brute_force_ips > 0 %}crit{% endif %}">
+      <div class="num">{{ soc.kpi.brute_force_ips }}</div>
+      <div class="lbl">IP с подбором пароля</div>
+    </div>
+    <div class="soc-card {% if soc.kpi.new_ips > 0 %}warn{% endif %}">
+      <div class="num">{{ soc.kpi.new_ips }}</div>
+      <div class="lbl">Входы с новых IP (24ч)</div>
+    </div>
+    <div class="soc-card {% if soc.kpi.off_hours > 0 %}warn{% endif %}">
+      <div class="num">{{ soc.kpi.off_hours }}</div>
+      <div class="lbl">Входы в нерабочее время</div>
+    </div>
+    <div class="soc-card">
+      <div class="num">{{ soc.kpi.uploads_24 }}</div>
+      <div class="lbl">Загрузок (24ч)</div>
+    </div>
+    <div class="soc-card">
+      <div class="num">{{ soc.kpi.deletes_24 }}</div>
+      <div class="lbl">Удалений (24ч)</div>
+    </div>
+  </div>
+
+  <!-- Grafikler -->
+  <div class="soc-section">
+    <div class="soc-charts">
+      <div class="soc-chart-box">
+        <h3>Неудачные входы — 14 дней</h3>
+        <canvas id="socTrend" height="150"></canvas>
+      </div>
+      <div class="soc-chart-box">
+        <h3>Входы по часам (7д)</h3>
+        <canvas id="socHours" height="150"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Brute-force IP'leri -->
+  <div class="soc-section">
+    <h2>Подбор пароля — подозрительные IP (≥{{ soc.brute_fail_threshold }} неудач / 24ч)</h2>
+    {% if soc.brute_force %}
+    <table class="soc-table">
+      <thead><tr><th>IP</th><th>Неудачных попыток</th></tr></thead>
+      <tbody>
+        {% for b in soc.brute_force %}
+        <tr><td class="soc-mono">{{ b.ip_address }}</td><td>{{ b.fails }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<div class="soc-empty">Нет подозрительных IP.</div>{% endif %}
+  </div>
+
+  <!-- Yeni IP girisleri -->
+  <div class="soc-section">
+    <h2>Входы с новых IP (24ч)</h2>
+    {% if soc.new_ip_logins %}
+    <table class="soc-table">
+      <thead><tr><th>Пользователь</th><th>IP</th><th>Время</th></tr></thead>
+      <tbody>
+        {% for e in soc.new_ip_logins %}
+        <tr>
+          <td>{{ e.user.username|default:"—" }}</td>
+          <td class="soc-mono">{{ e.ip_address }}</td>
+          <td>{{ e.timestamp }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<div class="soc-empty">Нет входов с новых IP.</div>{% endif %}
+  </div>
+
+  <!-- Nerabochee vremya -->
+  <div class="soc-section">
+    <h2>Входы в нерабочее время (00:00–06:00, 24ч)</h2>
+    {% if soc.off_hours_logins %}
+    <table class="soc-table">
+      <thead><tr><th>Пользователь</th><th>IP</th><th>Время</th></tr></thead>
+      <tbody>
+        {% for e in soc.off_hours_logins %}
+        <tr>
+          <td>{{ e.user.username|default:"—" }}</td>
+          <td class="soc-mono">{{ e.ip_address|default:"—" }}</td>
+          <td>{{ e.timestamp }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<div class="soc-empty">Нет входов в нерабочее время.</div>{% endif %}
+  </div>
+
+  <!-- Son basarisiz girisler -->
+  <div class="soc-section">
+    <h2>Последние неудачные входы</h2>
+    {% if soc.recent_failed %}
+    <table class="soc-table">
+      <thead><tr><th>Логин (попытка)</th><th>Пользователь</th><th>IP</th><th>Время</th></tr></thead>
+      <tbody>
+        {% for e in soc.recent_failed %}
+        <tr>
+          <td class="soc-mono">{{ e.username_tried|default:"—" }}</td>
+          <td>{{ e.user.username|default:"—" }}</td>
+          <td class="soc-mono">{{ e.ip_address|default:"—" }}</td>
+          <td>{{ e.timestamp }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<div class="soc-empty">Нет неудачных входов.</div>{% endif %}
+  </div>
+
+  <!-- Veri hareketi -->
+  <div class="soc-section">
+    <h2>Движение данных (24ч) — загрузки / удаления / экспорт</h2>
+    {% if soc.recent_data_moves %}
+    <table class="soc-table">
+      <thead><tr><th>Пользователь</th><th>Действие</th><th>Экран</th><th>IP</th><th>Время</th></tr></thead>
+      <tbody>
+        {% for m in soc.recent_data_moves %}
+        <tr>
+          <td>{{ m.user }}</td>
+          <td>{{ m.action }}</td>
+          <td>{{ m.screen|default:m.path }}</td>
+          <td class="soc-mono">{{ m.ip|default:"—" }}</td>
+          <td>{{ m.time }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<div class="soc-empty">Нет движения данных за 24ч.</div>{% endif %}
+  </div>
+
+  <p class="soc-note">
+    Данные рассчитываются вживую из журналов входов и активности при каждом
+    открытии. Мониторинг 403/500 и уведомления (Telegram) — на следующем этапе.
+  </p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+(function () {
+  var trendLabels = {{ trend_labels_json|safe }};
+  var trendData = {{ trend_data_json|safe }};
+  var hourLabels = {{ hour_labels_json|safe }};
+  var hourData = {{ hour_data_json|safe }};
+  if (typeof Chart === "undefined") return;
+  var t = document.getElementById("socTrend");
+  if (t) new Chart(t, {
+    type: "line",
+    data: { labels: trendLabels, datasets: [{
+      label: "Неудачные входы", data: trendData,
+      borderColor: "#d9534f", backgroundColor: "rgba(217,83,79,0.12)",
+      fill: true, tension: 0.3, pointRadius: 2 }] },
+    options: { plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+  });
+  var h = document.getElementById("socHours");
+  if (h) new Chart(h, {
+    type: "bar",
+    data: { labels: hourLabels, datasets: [{
+      label: "Входы", data: hourData,
+      backgroundColor: hourLabels.map(function (hh) {
+        var n = parseInt(hh, 10);
+        return (n < 6) ? "#f0ad4e" : "#4f6f8f";  // gece saatleri sari
+      }) }] },
+    options: { plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+  });
+})();
+</script>
+{% endblock %}

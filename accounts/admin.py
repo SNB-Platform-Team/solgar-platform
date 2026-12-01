@@ -109,3 +109,8 @@ class ActivityLogAdmin(admin.ModelAdmin):
     def has_change_permission(self, request, obj=None):
         """Logs are immutable."""
         return False
+
+
+# SOC (guvenlik) paneli admin'ini yukle — menude 'SOC Панель' gorunur,
+# changelist ozel dashboard'a yonlendirir (accounts/soc_admin.py).
+from . import soc_admin  # noqa: E402,F401

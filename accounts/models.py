@@ -223,3 +223,16 @@ class ActivityLog(models.Model):
 
     def __str__(self):
         return f"{self.user} · {self.action_type} · {self.screen or self.path}"
+
+
+class SocPanel(LoginLog):
+    """SOC (Security Operations) paneli — admin menusunde gorunmesi icin
+    PROXY model. Kendi DB tablosu YOKTUR (LoginLog'un proxy'si); yalnizca
+    admin changelist'ini ozel bir guvenlik dashboard'una yonlendirmek icin
+    var. Veri LoginLog + ActivityLog'tan CANLI okunur (yeni tablo/migration
+    yok). Bkz. accounts/soc_admin.py."""
+
+    class Meta:
+        proxy = True
+        verbose_name = "SOC Панель"
+        verbose_name_plural = "SOC Панель (безопасность)"
