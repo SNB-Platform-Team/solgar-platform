@@ -52,7 +52,7 @@
     </div>
     <div class="ul-card {% if ul.kpi.pending > 0 %}warn{% endif %}">
       <div class="num">{{ ul.kpi.pending }}</div>
-      <div class="lbl">Неподтверждённые партии</div>
+      <div class="lbl">В просмотре (не сохранены)</div>
     </div>
     <div class="ul-card">
       <div class="num sm">{{ ul.kpi.top_user }}</div>
@@ -99,9 +99,9 @@
           <td>{{ b.n }}</td>
           <td>
             {% if b.confirmed %}
-              <span class="ul-badge ok">Подтверждено</span>
+              <span class="ul-badge ok">Сохранено</span>
             {% else %}
-              <span class="ul-badge pend">Черновик</span>
+              <span class="ul-badge pend">Просмотр</span>
             {% endif %}
           </td>
         </tr>
