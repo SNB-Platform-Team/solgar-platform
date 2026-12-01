@@ -3557,6 +3557,11 @@ def pharmacy_upload_save_api(request):
     # Bu batch'in sebeke ve tarih(ler)i
     chain_name = drafts[0].chain_name or ""
     report_dates = sorted({d.report_date for d in drafts if d.report_date})
+    # Bu batch'in ULKESI. AYNI sebeke adi (ornek 'ASNA') hem Kazakistan hem
+    # Rusya'da var; ikisi FARKLI veridir. Re-upload kontrolu ulkeyi de dikkate
+    # almazsa KZ ASNA yuklenince RU ASNA bloklaniyordu. INSERT'te country
+    # (d.country or 'Russia') yaziliyor; kontrolu de ayni degerle yapariz.
+    batch_country = (drafts[0].country or "Russia")[:45]
 
     # Bu batch STOK mu SATIS mi? Stok taslaklarinda satis (count) 0, miktar
     # remaining_count'ta. En az bir taslakta count>0 varsa satistir; aksi
@@ -3589,10 +3594,11 @@ def pharmacy_upload_save_api(request):
                     # ve diger markalar bloklamaz.
                     cur.execute(
                         "SELECT 1 FROM solgar_tst.sales_pharmacy "
-                        "WHERE main_group = %s AND DATE(sales_date) = %s "
+                        "WHERE main_group = %s AND country = %s "
+                        "  AND DATE(sales_date) = %s "
                         f"  AND product_type IN ({_pt_ph}) "
                         "  AND remaining_count > 0 LIMIT 1",
-                        [chain_name, str(rd), *_batch_ptypes],
+                        [chain_name, batch_country, str(rd), *_batch_ptypes],
                     )
                     _kind = "остатки"
                 else:
@@ -3601,10 +3607,11 @@ def pharmacy_upload_save_api(request):
                     # bloklamaz.
                     cur.execute(
                         "SELECT 1 FROM solgar_tst.sales_pharmacy "
-                        "WHERE main_group = %s AND DATE(sales_date) = %s "
+                        "WHERE main_group = %s AND country = %s "
+                        "  AND DATE(sales_date) = %s "
                         f"  AND product_type IN ({_pt_ph}) "
                         "  AND sales_count > 0 LIMIT 1",
-                        [chain_name, str(rd), *_batch_ptypes],
+                        [chain_name, batch_country, str(rd), *_batch_ptypes],
                     )
                     _kind = "продажи"
                 if cur.fetchone():
