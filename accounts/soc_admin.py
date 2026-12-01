@@ -137,6 +137,94 @@ def _hourly_login_dist(days=7):
     return [f"{h:02d}" for h in range(24)], hours
 
 
+# --- Risk skoru agirliklari (sinyal basina puan) ---
+RISK_W = {
+    "failed": 2,      # her basarisiz giris
+    "new_ip": 15,     # yeni IP'den giris (ele gecirme sinyali — agir)
+    "off_hours": 5,   # gece saati basarili giris
+    "forbidden": 8,   # 403 denemesi (yetki zorlama)
+    "delete": 3,      # kayit silme
+    "export": 1,      # export (veri cekme)
+}
+RISK_HIGH = 40        # bu ve ustu -> YUKSEK
+RISK_MED = 15         # bu ve ustu -> ORTA
+
+
+def _risk_scores(days=7, top=10):
+    """Kullanici bazli risk skoru (son N gun). Sinyaller RISK_W ile puanlanir;
+    her kullanici icin toplanip en yuksekten siralanir. Donen: en riskli 'top'
+    kullanicinin [{user, score, level, breakdown}] listesi. user=None olan
+    (anonim basarisiz) satirlar bir hesaba atfedilemedigi icin bu skora
+    girmez — onlar brute-force/IP tablolarinda zaten gorunur."""
+    since = _since(days=days)
+    scores = {}   # user_id -> {username, failed, new_ip, off_hours, forbidden, delete, export}
+
+    def _slot(uid, uname):
+        if uid not in scores:
+            scores[uid] = {"username": uname, "failed": 0, "new_ip": 0,
+                           "off_hours": 0, "forbidden": 0, "delete": 0,
+                           "export": 0}
+        return scores[uid]
+
+    # Basarisiz girisler (user dolu olanlar)
+    for ev in (LoginLog.objects.filter(event_type="FAILED", timestamp__gte=since,
+                                       user__isnull=False)
+               .select_related("user")):
+        _slot(ev.user_id, ev.user.username)["failed"] += 1
+
+    # Yeni IP girisleri
+    for ev in _new_ip_logins(since):
+        _slot(ev.user_id, ev.user.username)["new_ip"] += 1
+
+    # Gece girisleri
+    for ev in _off_hours_logins(since):
+        if ev.user_id:
+            _slot(ev.user_id, ev.user.username)["off_hours"] += 1
+
+    # 403 denemeleri
+    for a in (ActivityLog.objects.filter(status_code=403, timestamp__gte=since,
+                                         user__isnull=False)
+              .select_related("user")):
+        _slot(a.user_id, a.user.username)["forbidden"] += 1
+
+    # Silme + export
+    for a in (ActivityLog.objects.filter(timestamp__gte=since, user__isnull=False)
+              .filter(action_type="DELETE").select_related("user")):
+        _slot(a.user_id, a.user.username)["delete"] += 1
+    for a in (ActivityLog.objects.filter(timestamp__gte=since, user__isnull=False,
+                                         path__contains="/export/")
+              .select_related("user")):
+        _slot(a.user_id, a.user.username)["export"] += 1
+
+    out = []
+    for uid, s in scores.items():
+        score = (s["failed"] * RISK_W["failed"]
+                 + s["new_ip"] * RISK_W["new_ip"]
+                 + s["off_hours"] * RISK_W["off_hours"]
+                 + s["forbidden"] * RISK_W["forbidden"]
+                 + s["delete"] * RISK_W["delete"]
+                 + s["export"] * RISK_W["export"])
+        if score <= 0:
+            continue
+        level = "high" if score >= RISK_HIGH else ("med" if score >= RISK_MED else "low")
+        # Okunur kirilim (sadece dolu sinyaller)
+        parts = []
+        if s["failed"]:    parts.append(f"{s['failed']} неуд.входов")
+        if s["new_ip"]:    parts.append(f"{s['new_ip']} нов.IP")
+        if s["off_hours"]: parts.append(f"{s['off_hours']} ночью")
+        if s["forbidden"]: parts.append(f"{s['forbidden']} отказ 403")
+        if s["delete"]:    parts.append(f"{s['delete']} удал.")
+        if s["export"]:    parts.append(f"{s['export']} экспорт")
+        out.append({
+            "username": s["username"],
+            "score": score,
+            "level": level,
+            "breakdown": ", ".join(parts),
+        })
+    out.sort(key=lambda x: x["score"], reverse=True)
+    return out[:top]
+
+
 def _access_violations(since, limit=30):
     """403 yaniti alan istekler — yetki ihlali denemeleri. status_code=403
     middleware tarafindan yazilir (eski satirlarda NULL, gorunmez)."""
@@ -246,6 +334,9 @@ def _soc_context():
     trend_labels, trend_data = _daily_failed_trend(14)
     hour_labels, hour_data = _hourly_login_dist(7)
 
+    # Risk skorlari (son 7 gun) — en riskli hesaplar
+    risk_scores = _risk_scores(days=7, top=10)
+
     # Kritik uyari metinleri (kirmizi kart)
     alerts = []
     if bf:
@@ -266,6 +357,13 @@ def _soc_context():
             f"Отказы доступа (403) за 24ч: {forbidden_24} — попытки доступа "
             f"без прав."
         )
+    # Yuksek riskli hesap uyarisi (en tepedeki hesap high ise)
+    if risk_scores and risk_scores[0]["level"] == "high":
+        top_r = risk_scores[0]
+        alerts.append(
+            f"Учётная запись высокого риска: «{top_r['username']}» "
+            f"(риск-балл {top_r['score']}). {top_r['breakdown']}."
+        )
 
     return {
         "kpi": {
@@ -280,6 +378,9 @@ def _soc_context():
             "errors_24": errors_24,
         },
         "alerts": alerts,
+        "risk_scores": risk_scores,
+        "risk_high": sum(1 for r in risk_scores if r["level"] == "high"),
+        "risk_med": sum(1 for r in risk_scores if r["level"] == "med"),
         "brute_force": bf[:20],
         "new_ip_logins": new_ips[:20],
         "off_hours_logins": off_hours[:20],

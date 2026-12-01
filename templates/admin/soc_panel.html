@@ -30,6 +30,13 @@
   .soc-chart-box h3 { font-size: 13px; margin: 0 0 8px; color: #555; }
   .soc-mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
   .soc-note { color:#888; font-size:12px; margin-top:4px; }
+  .soc-badge { display:inline-block; padding:2px 8px; border-radius:10px;
+    font-size:11px; font-weight:700; color:#fff; }
+  .soc-badge.high { background:#c9302c; }
+  .soc-badge.med  { background:#c77c11; }
+  .soc-badge.low  { background:#6c8ebf; }
+  .soc-score { font-weight:700; }
+  .soc-bd { color:#777; font-size:12px; }
 </style>
 {% endblock %}
 
@@ -85,6 +92,40 @@
       <div class="num">{{ soc.kpi.errors_24 }}</div>
       <div class="lbl">Ошибки сервера 500 (24ч)</div>
     </div>
+    <div class="soc-card {% if soc.risk_high > 0 %}crit{% elif soc.risk_med > 0 %}warn{% endif %}">
+      <div class="num">{{ soc.risk_high }}</div>
+      <div class="lbl">Учётные записи высокого риска</div>
+    </div>
+  </div>
+
+  <!-- En riskli hesaplar -->
+  <div class="soc-section">
+    <h2>Самые рискованные учётные записи (7д)</h2>
+    {% if soc.risk_scores %}
+    <table class="soc-table">
+      <thead><tr>
+        <th>Пользователь</th><th>Риск</th><th>Балл</th><th>Сигналы</th>
+      </tr></thead>
+      <tbody>
+        {% for r in soc.risk_scores %}
+        <tr>
+          <td>{{ r.username }}</td>
+          <td>
+            <span class="soc-badge {{ r.level }}">
+              {% if r.level == "high" %}Высокий{% elif r.level == "med" %}Средний{% else %}Низкий{% endif %}
+            </span>
+          </td>
+          <td class="soc-score">{{ r.score }}</td>
+          <td class="soc-bd">{{ r.breakdown }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <div class="soc-note">
+      Балл = неуд.входы×2 + новый IP×15 + ночь×5 + отказ 403×8 + удаление×3 +
+      экспорт×1. Порог: высокий ≥40, средний ≥15.
+    </div>
+    {% else %}<div class="soc-empty">Нет учётных записей с риск-сигналами за 7д. ✓</div>{% endif %}
   </div>
 
   <!-- Grafikler -->
