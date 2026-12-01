@@ -1,0 +1,122 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block extrahead %}{{ block.super }}
+<style>
+  .ul-wrap { max-width: 1200px; }
+  .ul-cards { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
+  .ul-card {
+    flex: 1 1 160px; min-width: 150px; border: 1px solid rgba(148,163,184,.18);
+    border-radius: 8px; padding: 14px 16px; background: rgba(148,163,184,.06);
+  }
+  .ul-card .num { font-size: 26px; font-weight: 700; line-height: 1.1; color: #2dd4bf; }
+  .ul-card .num.sm { font-size: 18px; }
+  .ul-card .lbl { font-size: 12px; color: #8b97a7; margin-top: 4px; }
+  .ul-card.warn { border-color: #d99a2b; }
+  .ul-card.warn .num { color: #e3a83a; }
+  .ul-section { margin: 26px 0; }
+  .ul-section h2 { font-size: 15px; margin: 0 0 10px; border-bottom: 1px solid rgba(148,163,184,.18); padding-bottom: 6px; }
+  .ul-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .ul-table th, .ul-table td { text-align: left; padding: 7px 10px; border-bottom: 1px solid rgba(148,163,184,.10); }
+  .ul-table th { color: #8b97a7; font-weight: 600; text-transform: uppercase; font-size: 10px; letter-spacing: .04em; }
+  .ul-table tbody tr:hover { background: rgba(45,212,191,.05); }
+  .ul-empty { color: #8b97a7; font-style: italic; padding: 8px 0; }
+  .ul-badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:700; }
+  .ul-badge.ok   { background: rgba(45,212,191,.16); color:#2dd4bf; }
+  .ul-badge.pend { background: rgba(217,154,43,.18); color:#e3a83a; }
+  .ul-kind { display:inline-block; padding:1px 7px; border-radius:4px; font-size:11px; background: rgba(148,163,184,.14); color:#cbd5e1; }
+  .ul-mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color:#8b97a7; }
+  .ul-note { color:#8b97a7; font-size:12px; margin-top:8px; }
+  .ul-set { display:flex; flex-wrap:wrap; gap:8px; }
+  .ul-chip { border:1px solid rgba(148,163,184,.18); border-radius:14px; padding:4px 12px; font-size:12px; }
+  .ul-chip b { color:#2dd4bf; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="ul-wrap">
+
+  <!-- KPI kartlari -->
+  <div class="ul-cards">
+    <div class="ul-card">
+      <div class="num">{{ ul.kpi.uploads_24 }}</div>
+      <div class="lbl">Загрузок за 24ч</div>
+    </div>
+    <div class="ul-card">
+      <div class="num">{{ ul.kpi.uploads_7d }}</div>
+      <div class="lbl">Загрузок за 7д</div>
+    </div>
+    <div class="ul-card">
+      <div class="num">{{ ul.kpi.rows_24 }}</div>
+      <div class="lbl">Строк загружено (24ч)</div>
+    </div>
+    <div class="ul-card {% if ul.kpi.pending > 0 %}warn{% endif %}">
+      <div class="num">{{ ul.kpi.pending }}</div>
+      <div class="lbl">Неподтверждённые партии</div>
+    </div>
+    <div class="ul-card">
+      <div class="num sm">{{ ul.kpi.top_user }}</div>
+      <div class="lbl">Самый активный (7д): {{ ul.kpi.top_user_n }} загр.</div>
+    </div>
+  </div>
+
+  <!-- En cok yuklenen setler (7g) -->
+  {% if ul.top_sets %}
+  <div class="ul-section">
+    <h2>Чаще всего загружаемые сети / дистрибьюторы (7д)</h2>
+    <div class="ul-set">
+      {% for name, n in ul.top_sets %}
+      <span class="ul-chip">{{ name }} · <b>{{ n }}</b></span>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Yukleme gecmisi: her satir = bir batch -->
+  <div class="ul-section">
+    <h2>История загрузок — каждая строка это одна загрузка (партия)</h2>
+    {% if ul.batches %}
+    <table class="ul-table">
+      <thead><tr>
+        <th>Пользователь</th>
+        <th>Время</th>
+        <th>Тип</th>
+        <th>Сеть / Дистрибьютор</th>
+        <th>Отчётный период</th>
+        <th>Страна</th>
+        <th>Строк</th>
+        <th>Статус</th>
+      </tr></thead>
+      <tbody>
+        {% for b in ul.batches %}
+        <tr>
+          <td>{{ b.user }}</td>
+          <td>{{ b.at|date:"d.m.Y H:i" }}</td>
+          <td><span class="ul-kind">{{ b.kind }}</span></td>
+          <td>{{ b.set_name }}</td>
+          <td>{{ b.report }}</td>
+          <td>{{ b.country }}</td>
+          <td>{{ b.n }}</td>
+          <td>
+            {% if b.confirmed %}
+              <span class="ul-badge ok">Подтверждено</span>
+            {% else %}
+              <span class="ul-badge pend">Черновик</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <div class="ul-note">
+      Показано {{ ul.shown }} из {{ ul.total }} загрузок за последние
+      {{ ul.lookback_days }} дней. Данные рассчитываются вживую из загруженных
+      записей (SalesRecord + DistributorRecord); отдельная таблица не ведётся.
+    </div>
+    {% else %}
+    <div class="ul-empty">Нет загрузок за последние {{ ul.lookback_days }} дней.</div>
+    {% endif %}
+  </div>
+
+</div>
+{% endblock %}

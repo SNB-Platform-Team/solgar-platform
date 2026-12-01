@@ -167,3 +167,8 @@ class PharmacyEquipmentAdmin(admin.ModelAdmin):
     @admin.display(description="Фото")
     def photo_count(self, obj):
         return obj.photos.count() if hasattr(obj, "photos") else 0
+
+
+# Yukleme gecmisi paneli (UploadLog proxy modelini register eder).
+# SOC panelindeki 'from . import soc_admin' ile ayni desen.
+from . import upload_log_admin  # noqa: E402,F401

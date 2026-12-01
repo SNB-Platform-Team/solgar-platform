@@ -234,6 +234,21 @@ class SalesRecord(models.Model):
         return f"{self.product_name} - {self.count} ({self.get_brand_display()})"
 
 
+class UploadLog(SalesRecord):
+    """Yukleme gecmisi paneli — admin menusunde gorunmesi icin PROXY model.
+    Kendi DB tablosu YOKTUR (SalesRecord'un proxy'si). Changelist yerine
+    ozel bir 'Загрузки' dashboard'u gosterir: her dosya yuklemesi (batch_id)
+    tek satir olarak KIM / NE ZAMAN / hangi SET (zincir/distributor) / hangi
+    RAPOR TARIHI / ulke / satir sayisi seklinde ozetlenir. Veri SalesRecord +
+    DistributorRecord'tan CANLI okunur (yeni tablo/migration yok).
+    Bkz. sales/upload_log_admin.py."""
+
+    class Meta:
+        proxy = True
+        verbose_name = "Загрузки (история)"
+        verbose_name_plural = "Загрузки (история)"
+
+
 class ProductGroup(models.Model):
     """
     Read-only mirror of solgar_tst.sales_product_group (external DB).
