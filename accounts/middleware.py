@@ -60,10 +60,18 @@ class ActivityLogMiddleware(MiddlewareMixin):
         # Django admin'i loglamayalim (admin zaten kendi log'unu tutar)
         if path.startswith("/admin/"):
             return
-        # Basarisiz/yonlendirme yanitlarini atla (sadece 2xx anlamli goruntuleme)
+        # Yanit kodu. Eskiden 400+ TAMAMEN atlaniyordu; SOC paneli icin
+        # GUVENLIK/SAGLIK acisindan onemli kodlari da logluyoruz:
+        #   403 -> yetki ihlali denemesi (kim neye erismeye calisti)
+        #   500 -> sistem hatasi (deploy/kod sorunu erken gorunur)
+        # Digerleri (301/302 yonlendirme, 404 bulunamadi, 400/401 vb.) gurultu
+        # oldugu icin yine atlanir. 2xx normal akis -> status_code bos birakilir
+        # (panelde 'anlamli' kod filtresi NULL olmayana bakar).
         status = getattr(response, "status_code", 200)
-        if status >= 400:
+        _SECURITY_STATUSES = (403, 500)
+        if status >= 400 and status not in _SECURITY_STATUSES:
             return
+        _logged_status = status if status in _SECURITY_STATUSES else None
 
         method = request.method or "GET"
 
@@ -98,6 +106,7 @@ class ActivityLogMiddleware(MiddlewareMixin):
             path=path[:255],
             method=method,
             ip_address=ip,
+            status_code=_logged_status,   # 403/500 -> dolu; 2xx -> None
         )
 
     @staticmethod

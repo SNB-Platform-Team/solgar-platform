@@ -137,6 +137,55 @@ def _hourly_login_dist(days=7):
     return [f"{h:02d}" for h in range(24)], hours
 
 
+def _access_violations(since, limit=30):
+    """403 yaniti alan istekler — yetki ihlali denemeleri. status_code=403
+    middleware tarafindan yazilir (eski satirlarda NULL, gorunmez)."""
+    qs = (
+        ActivityLog.objects
+        .filter(timestamp__gte=since, status_code=403)
+        .select_related("user")
+        .order_by("-timestamp")
+    )
+    return [{
+        "user": getattr(a.user, "username", None) or "—",
+        "path": a.path or "",
+        "screen": a.screen or "",
+        "method": a.method or "",
+        "ip": a.ip_address or "",
+        "time": timezone.localtime(a.timestamp),
+    } for a in qs[:limit]]
+
+
+def _server_errors(since, limit=30):
+    """500 yaniti alan istekler — sistem hatalari. Deploy/kod sorunu erken
+    gorunur (ornek: migration unutulunca tum site 500 verir)."""
+    qs = (
+        ActivityLog.objects
+        .filter(timestamp__gte=since, status_code=500)
+        .select_related("user")
+        .order_by("-timestamp")
+    )
+    return [{
+        "user": getattr(a.user, "username", None) or "—",
+        "path": a.path or "",
+        "method": a.method or "",
+        "ip": a.ip_address or "",
+        "time": timezone.localtime(a.timestamp),
+    } for a in qs[:limit]]
+
+
+def _top_error_paths(since, limit=10):
+    """En cok 500 veren path'ler (hangi endpoint patliyor)."""
+    qs = (
+        ActivityLog.objects
+        .filter(timestamp__gte=since, status_code=500)
+        .values("path")
+        .annotate(n=Count("id"))
+        .order_by("-n")[:limit]
+    )
+    return list(qs)
+
+
 def _recent_data_moves(since, limit=40):
     """Son veri hareketi: UPLOAD / DELETE + export (path'te /export/)."""
     qs = (
@@ -180,6 +229,15 @@ def _soc_context():
     deletes_24 = ActivityLog.objects.filter(
         action_type="DELETE", timestamp__gte=s24).count()
 
+    # 403 (yetki ihlali) + 500 (sistem hatasi) — status_code middleware'den.
+    forbidden_24 = ActivityLog.objects.filter(
+        status_code=403, timestamp__gte=s24).count()
+    errors_24 = ActivityLog.objects.filter(
+        status_code=500, timestamp__gte=s24).count()
+    access_violations = _access_violations(s24)
+    server_errors = _server_errors(s24)
+    top_error_paths = _top_error_paths(s7d)
+
     recent_failed = (
         LoginLog.objects.filter(event_type="FAILED")
         .select_related("user").order_by("-timestamp")[:25]
@@ -198,6 +256,16 @@ def _soc_context():
         )
     if new_ips:
         alerts.append(f"Входы с новых IP за 24ч: {len(new_ips)}.")
+    if errors_24:
+        alerts.append(
+            f"Ошибки сервера (500) за 24ч: {errors_24}. "
+            f"Проверьте деплой/логи."
+        )
+    if forbidden_24:
+        alerts.append(
+            f"Отказы доступа (403) за 24ч: {forbidden_24} — попытки доступа "
+            f"без прав."
+        )
 
     return {
         "kpi": {
@@ -208,6 +276,8 @@ def _soc_context():
             "off_hours": len(off_hours),
             "uploads_24": uploads_24,
             "deletes_24": deletes_24,
+            "forbidden_24": forbidden_24,
+            "errors_24": errors_24,
         },
         "alerts": alerts,
         "brute_force": bf[:20],
@@ -215,6 +285,9 @@ def _soc_context():
         "off_hours_logins": off_hours[:20],
         "recent_failed": recent_failed,
         "recent_data_moves": _recent_data_moves(s24),
+        "access_violations": access_violations,
+        "server_errors": server_errors,
+        "top_error_paths": top_error_paths,
         "trend_labels": trend_labels,
         "trend_data": trend_data,
         "hour_labels": hour_labels,

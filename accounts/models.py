@@ -214,6 +214,12 @@ class ActivityLog(models.Model):
     detail = models.CharField("Детали", max_length=255, blank=True)
     ip_address = models.GenericIPAddressField("IP-адрес", null=True, blank=True)
     timestamp = models.DateTimeField("Время", auto_now_add=True, db_index=True)
+    # HTTP yanit kodu. Eskiden yalniz 2xx loglaniyordu; SOC paneli icin 403
+    # (yetki ihlali) ve 500 (sistem hatasi) de kaydedilir. Eski satirlarda
+    # NULL (o zaman tutulmuyordu); yeni satirlarda dolu. 2xx normal akista
+    # bos birakilabilir (middleware sadece anlamli kodu yazar).
+    status_code = models.PositiveSmallIntegerField(
+        "HTTP-код", null=True, blank=True, db_index=True)
 
     class Meta:
         db_table = "accounts_activity_log"

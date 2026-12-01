@@ -77,6 +77,14 @@
       <div class="num">{{ soc.kpi.deletes_24 }}</div>
       <div class="lbl">Удалений (24ч)</div>
     </div>
+    <div class="soc-card {% if soc.kpi.forbidden_24 > 0 %}warn{% endif %}">
+      <div class="num">{{ soc.kpi.forbidden_24 }}</div>
+      <div class="lbl">Отказы доступа 403 (24ч)</div>
+    </div>
+    <div class="soc-card {% if soc.kpi.errors_24 > 0 %}crit{% endif %}">
+      <div class="num">{{ soc.kpi.errors_24 }}</div>
+      <div class="lbl">Ошибки сервера 500 (24ч)</div>
+    </div>
   </div>
 
   <!-- Grafikler -->
@@ -187,9 +195,64 @@
     {% else %}<div class="soc-empty">Нет движения данных за 24ч.</div>{% endif %}
   </div>
 
+  <!-- 403 yetki ihlalleri -->
+  <div class="soc-section">
+    <h2>Отказы доступа 403 (24ч) — попытки без прав</h2>
+    {% if soc.access_violations %}
+    <table class="soc-table">
+      <thead><tr><th>Пользователь</th><th>Метод</th><th>Путь</th><th>IP</th><th>Время</th></tr></thead>
+      <tbody>
+        {% for v in soc.access_violations %}
+        <tr>
+          <td>{{ v.user }}</td>
+          <td>{{ v.method }}</td>
+          <td class="soc-mono">{{ v.path }}</td>
+          <td class="soc-mono">{{ v.ip|default:"—" }}</td>
+          <td>{{ v.time }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<div class="soc-empty">Нет отказов доступа за 24ч.</div>{% endif %}
+  </div>
+
+  <!-- 500 sistem hatalari -->
+  <div class="soc-section">
+    <h2>Ошибки сервера 500 (24ч) — здоровье системы</h2>
+    {% if soc.server_errors %}
+    <table class="soc-table">
+      <thead><tr><th>Пользователь</th><th>Метод</th><th>Путь</th><th>IP</th><th>Время</th></tr></thead>
+      <tbody>
+        {% for e in soc.server_errors %}
+        <tr>
+          <td>{{ e.user }}</td>
+          <td>{{ e.method }}</td>
+          <td class="soc-mono">{{ e.path }}</td>
+          <td class="soc-mono">{{ e.ip|default:"—" }}</td>
+          <td>{{ e.time }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<div class="soc-empty">Нет ошибок сервера за 24ч. ✓</div>{% endif %}
+
+    {% if soc.top_error_paths %}
+    <h3 style="font-size:13px;margin:12px 0 6px;color:#555;">Чаще всего падают (7д):</h3>
+    <table class="soc-table">
+      <thead><tr><th>Путь</th><th>Ошибок 500</th></tr></thead>
+      <tbody>
+        {% for p in soc.top_error_paths %}
+        <tr><td class="soc-mono">{{ p.path }}</td><td>{{ p.n }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </div>
+
   <p class="soc-note">
     Данные рассчитываются вживую из журналов входов и активности при каждом
-    открытии. Мониторинг 403/500 и уведомления (Telegram) — на следующем этапе.
+    открытии. Коды 403/500 записываются с момента обновления; старые записи
+    их не содержат. Уведомления (Telegram) — на следующем этапе.
   </p>
 </div>
 
