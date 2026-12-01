@@ -270,7 +270,10 @@ MATRIX_CONFIGS = {
     "DOCTOR_STOLETOV": {"product_axis": "col", "product_index": 1, "aptek_index": 4, "data_start_row": 6, "data_start_col": 9, "skip_zero": True},
     "EDIFARM": {"product_axis": "col", "product_index": 0, "aptek_index": 4, "data_start_row": 7, "data_start_col": 2},
     "FIALKA": {"product_axis": "col", "product_index": 0, "aptek_index": 5, "data_start_row": 7, "data_start_col": 1},
-    "MELODIJA_ZDOROVJA": {"product_axis": "row", "product_index": 6, "aptek_index": 0, "data_start_row": 7, "data_start_col": 2},
+    # aptek_index=1 -> eczane adi B sutunundan ("Адрес аптеки", tam adres)
+    # alinir. Onceden 0 idi (A sutunu "Филиал/Товар" = kisa ad); Victoria:
+    # kisa ad degil adres cekilmeli. A=0, B=1 (0-tabanli).
+    "MELODIJA_ZDOROVJA": {"product_axis": "row", "product_index": 6, "aptek_index": 1, "data_start_row": 7, "data_start_col": 2},
     "SKANDINAVIYA": {"product_axis": "col", "product_index": 0, "aptek_index": 0, "data_start_row": 4, "data_start_col": 1},
 }
 
