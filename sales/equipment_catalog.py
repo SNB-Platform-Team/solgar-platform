@@ -34,6 +34,7 @@ EQUIPMENT_PROMOS = [
     "ЛАЙТБОКС",
     "ОСВЕЩЕНИЕ ВЫКЛАДКИ",
     "ПЛАКАТ",
+    "ПУФИК",
     "РОЛЛ-АП",
     "СТОЙКИ",
     "ХАРДПОСТЕР",
@@ -52,6 +53,45 @@ _MUST_HAVE_NORM = {
 def promo_requires_imidzh(promo: str) -> bool:
     """Bu promo 'must have имидж' mi? (presence_image=1). Normalize eslesme."""
     return _norm(promo) in _MUST_HAVE_NORM
+
+
+# Imidж sayisi siniri promo'ya gore. Varsayilan must-have promo'lar 1 imidж
+# alir; SADECE Антикражные ворота 2 imidж secilebilsin (Olga/Victoria talebi:
+# girisin iki yanina iki farkli imidж). Must-have degilse 0 (imidж secilmez).
+_MAX_IMIDZH_NORM = {
+    _norm("АНТИКРАЖНЫЕ ВОРОТА"): 2,
+}
+
+# Imidж adlarini tek alanda saklamak icin ayirici. 'ad1 || ad2'.
+IMIDZH_SEP = " || "
+
+
+def max_imidzh_for_promo(promo: str) -> int:
+    """Bu promo icin secilebilecek EN FAZLA imidж sayisi.
+      - Антикражные ворота -> 2
+      - diger must-have promo'lar -> 1
+      - must-have degil -> 0
+    Frontend secim sayisini buna gore sinirlar; backend de ayni sinirla dogrular.
+    """
+    if not promo_requires_imidzh(promo):
+        return 0
+    return _MAX_IMIDZH_NORM.get(_norm(promo), 1)
+
+
+def split_imidzh(imidzh: str) -> list[str]:
+    """Saklanan imidж metnini ('ad1 || ad2') ayri adlara boler. Bos -> [].
+    Tek imidж ise tek elemanli liste doner (ayirici yoksa metnin kendisi)."""
+    s = (imidzh or "").strip()
+    if not s:
+        return []
+    # '||' hem bosluklu (' || ') hem bosluksuz yazimi tolere et.
+    return [p.strip() for p in s.split("||") if p.strip()]
+
+
+def join_imidzh(names) -> str:
+    """Imidж adi listesini tek alanda saklanacak metne birlestir."""
+    clean = [str(n).strip() for n in (names or []) if str(n).strip()]
+    return IMIDZH_SEP.join(clean)
 
 
 # POS имидж adlari — SOLGAR (POS_SL). Frontend ad -> static gorsel esler.
