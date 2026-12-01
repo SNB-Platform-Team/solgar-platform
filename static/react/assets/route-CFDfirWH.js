@@ -1,0 +1,1 @@
+import{t as e}from"./authenticated-layout-Is2Eq1KA.js";var t=e;export{t as component};
