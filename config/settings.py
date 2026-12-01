@@ -382,3 +382,46 @@ LOGGING = {
 # (sales.blob_storage.blob_configured() False doner).
 AZURE_STORAGE_CONNECTION_STRING: str = get_secret("AZURE_STORAGE_CONNECTION_STRING", "")
 AZURE_STORAGE_CONTAINER: str = get_secret("AZURE_STORAGE_CONTAINER", "equipment-photos")
+
+
+# --- Unfold admin teması ---
+# Tüm admin görünümü (sidebar dahil) buradan yönetilir. Renkler Tailwind
+# ölçeğinde (50 en açık → 950 en koyu) RGB "r g b" formatında verilir.
+# primary = vurgu rengi (teal/turkuaz). base  = nötr gri/zemin (soğuk slate).
+# Bu paleti değiştirmek için tek yer burasıdır; templates/admin/*.html ve
+# static/admin/css/solgar_admin.css yalnızca küçük eklemeler yapar.
+UNFOLD = {
+    "SITE_TITLE": "Solgar Platform",
+    "SITE_HEADER": "Solgar Platform",
+    "SHOW_HISTORY": True,
+    "COLORS": {
+        # Vurgu — teal (turkuaz). Butonlar, linkler, aktif menü, vurgular.
+        "primary": {
+            "50":  "240 253 250",
+            "100": "204 251 241",
+            "200": "153 246 228",
+            "300": "94 234 212",
+            "400": "45 212 191",
+            "500": "20 184 166",
+            "600": "13 148 136",
+            "700": "15 118 110",
+            "800": "17 94 89",
+            "900": "19 78 74",
+            "950": "4 47 46",
+        },
+        # Nötr zemin — soğuk slate. Sidebar, kart, kenarlık, metin tonları.
+        "base": {
+            "50":  "248 250 252",
+            "100": "241 245 249",
+            "200": "226 232 240",
+            "300": "203 213 225",
+            "400": "148 163 184",
+            "500": "100 116 139",
+            "600": "71 85 105",
+            "700": "51 65 85",
+            "800": "30 41 59",
+            "900": "15 23 42",
+            "950": "8 15 30",
+        },
+    },
+}
