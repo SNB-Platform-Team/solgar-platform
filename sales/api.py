@@ -4845,36 +4845,40 @@ def _write_corner_history(eq, legacy_pid, brand_full, entry_user):
                 "corner_history: equip_id bulunamadi promo=%r podtip=%r razmer=%r brand=%s",
                 eq.promo, eq.subtype, eq.size, brand_code)
 
-        # Imidж 1 ya da 2 olabilir (Антикражные ворота 2). Her imidж icin AYRI
-        # corner_history satiri yazilir (ayni ekipman, ayni pos_id, farkli
-        # image_id). Imidж yoksa image_id=NULL ile tek satir.
+        # Olga modeli (TEK satir): 1 veya 2 имидж, her biri KENDI sutununda.
+        #   1. имидж -> image_id  + out_in   (yerlesim: улица=1 / помещение=2)
+        #   2. имидж -> image2_id + out_in2
+        # Imidж yoksa image_id=NULL. 2. имидж yoksa image2_id/out_in2=NULL.
+        # Yerlesim degerleri PharmacyEquipment.out_in / out_in2'de tutulur
+        # (frontend sirayla gonderir, имидж adiyla ayni sira).
         names = split_imidzh(eq.imidzh)
-        image_ids = []
-        for nm in names:
-            iid = _lookup_image_id(nm, brand_code)
-            if iid is None:
-                log.warning(
-                    "corner_history: image_id bulunamadi imidzh=%r brand=%s",
-                    nm, brand_code)
-            image_ids.append(iid)
-        if not image_ids:
-            image_ids = [None]   # imidsiz tek satir
+        image_id = _lookup_image_id(names[0], brand_code) if len(names) > 0 else None
+        image2_id = _lookup_image_id(names[1], brand_code) if len(names) > 1 else None
+        if len(names) > 0 and image_id is None:
+            log.warning("corner_history: image_id bulunamadi imidzh=%r brand=%s",
+                        names[0], brand_code)
+        if len(names) > 1 and image2_id is None:
+            log.warning("corner_history: image2_id bulunamadi imidzh=%r brand=%s",
+                        names[1], brand_code)
+        # Yerlesim: имидж varsa ilgili out_in, yoksa NULL.
+        out_in = (eq.out_in or None) if len(names) > 0 else None
+        out_in2 = (eq.out_in2 or None) if len(names) > 1 else None
 
         with connections["refdb"].cursor() as cur:
             # pos_id: ekipmanin kalici kimligi. Ilk установка -> yeni uret.
-            # Iki imidж de AYNI pos_id'yi paylasir (tek ekipman).
             cur.execute("SELECT COALESCE(MAX(pos_id), 0) + 1 "
                         "FROM solgar_cor.corner_history")
             pos_id = (cur.fetchone() or [1])[0] or 1
-            for image_id in image_ids:
-                cur.execute(
-                    "INSERT INTO solgar_cor.corner_history "
-                    "(status, country, brand, pos_id, equip_id, image_id, "
-                    " activation_date, pharm_id, entry_user, approv_status, approv_person) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,NOW(),%s,%s,%s,%s)",
-                    [0, country[:20], brand_code, pos_id, equip_id, image_id,
-                     legacy_pid, (entry_user or "")[:255], None, None],
-                )
+            cur.execute(
+                "INSERT INTO solgar_cor.corner_history "
+                "(status, country, brand, pos_id, equip_id, "
+                " image_id, out_in, image2_id, out_in2, "
+                " activation_date, pharm_id, entry_user, approv_status, approv_person) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(),%s,%s,%s,%s)",
+                [0, country[:20], brand_code, pos_id, equip_id,
+                 image_id, out_in, image2_id, out_in2,
+                 legacy_pid, (entry_user or "")[:255], None, None],
+            )
         # refdb autocommit'e guvenme: INSERT'i acikca commit et (aksi halde
         # connection kapaninca geri alinabilir, satir hic yazilmamis gorunur).
         try:
@@ -4935,6 +4939,8 @@ def _fetch_corner_rows(pharmacy_id, brand):
             "subtype": eq.subtype or "",
             "size": eq.size or "",
             "imidzh": eq.imidzh or "",
+            "out_in": eq.out_in or "",      # 1. имидж yerlesimi (улица=1/помещение=2)
+            "out_in2": eq.out_in2 or "",    # 2. имидж yerlesimi
             "photos": _equipment_photo_list(eq),
             "status": st,
             "status_label": _CORNER_STATUS_LABELS.get(st, str(st)),
@@ -5067,8 +5073,8 @@ def pharmacy_equipment_save_api(request):
     from .models import PharmacyEquipment, PharmacyEquipmentPhoto
     from sales import blob_storage as _blob
     from .equipment_catalog import (
-        promo_requires_imidzh, max_imidzh_for_promo, split_imidzh, join_imidzh,
-        brand_from_email,
+        promo_requires_imidzh, max_imidzh_for_promo, promo_has_placement,
+        split_imidzh, join_imidzh, clean_placement, brand_from_email,
     )
 
     obj_id = request.POST.get("id")
@@ -5084,6 +5090,17 @@ def pharmacy_equipment_save_api(request):
     else:
         _imidzh_names = split_imidzh((request.POST.get("imidzh") or "").strip())
     imidzh = join_imidzh(_imidzh_names)   # tek alanda '||' ile saklanir
+    # Размещение (yerlesim): her имидж icin улица(1)/помещение(2). Frontend
+    # 'out_in[]' (имидж sirasiyla) ya da tekil 'out_in'/'out_in2' gonderebilir.
+    _plc_multi = request.POST.getlist("out_in[]")
+    if _plc_multi:
+        _placements = [clean_placement(v) for v in _plc_multi]
+    else:
+        _placements = [clean_placement(request.POST.get("out_in")),
+                       clean_placement(request.POST.get("out_in2"))]
+    # имидж sayisina hizala (1. имидж -> _placements[0], 2. -> [1]).
+    out_in = _placements[0] if len(_placements) > 0 else None
+    out_in2 = _placements[1] if len(_placements) > 1 else None
 
     if not obj_id:
         return Response({"error": "id gerekli."}, status=400)
@@ -5109,6 +5126,14 @@ def pharmacy_equipment_save_api(request):
     # must-have olmayan promo'da imidж gonderildiyse yok say (bos birak).
     if _max_im == 0:
         imidzh = ""
+    # Размещение SADECE outside_inside=1 olan promo'da anlamli; aksi halde temizle.
+    # Ayrica yerlesim ancak ilgili имидж varsa tutulur (имидж yoksa yerlesim de yok).
+    if not promo_has_placement(promo):
+        out_in = out_in2 = None
+    if len(_imidzh_names) < 1:
+        out_in = None
+    if len(_imidzh_names) < 2:
+        out_in2 = None
 
     # Foto siniri: yeni kayitta en fazla 2 fotograf. Kayit OLUSTURULMADAN once
     # reddet (yoksa ekipman kaydi olusup fotolar atilirdi). Frontend de sinirli
@@ -5127,6 +5152,7 @@ def pharmacy_equipment_save_api(request):
         eq = PharmacyEquipment.objects.create(
             pharmacy_id=legacy_pid, brand=brand_key,
             promo=promo, subtype=subtype, size=size, imidzh=imidzh, status=1,
+            out_in=(out_in or ""), out_in2=(out_in2 or ""),
             created_by=(getattr(request.user, "email", "") or
                         getattr(request.user, "username", "") or ""),
         )
@@ -5171,6 +5197,7 @@ def pharmacy_equipment_save_api(request):
         "pharmacy_id": legacy_pid,  # legacy pharmacy_id (tabloda ayri sutun)
         "promo": eq.promo, "subtype": eq.subtype, "size": eq.size,
         "imidzh": eq.imidzh,
+        "out_in": eq.out_in or "", "out_in2": eq.out_in2 or "",
         "photos": _equipment_photo_list(eq),
         "status": st, "status_label": _CORNER_STATUS_LABELS.get(st, str(st)),
         "hardware_status": "", "hardware_status_label": "",
@@ -5235,7 +5262,8 @@ def pharmacy_equipment_update_api(request):
     from .models import PharmacyEquipment, PharmacyEquipmentPhoto
     from sales import blob_storage as _blob
     from .equipment_catalog import (
-        max_imidzh_for_promo, split_imidzh, join_imidzh,
+        max_imidzh_for_promo, promo_has_placement, split_imidzh, join_imidzh,
+        clean_placement,
     )
 
     eq_id = request.POST.get("equipment_id")
@@ -5257,11 +5285,20 @@ def pharmacy_equipment_update_api(request):
     else:
         _imidzh_names = split_imidzh((request.POST.get("imidzh") or "").strip())
     imidzh = join_imidzh(_imidzh_names)
+    # Размещение (save ile ayni): 'out_in[]' ya da tekil out_in/out_in2.
+    _plc_multi = request.POST.getlist("out_in[]")
+    if _plc_multi:
+        _placements = [clean_placement(v) for v in _plc_multi]
+    else:
+        _placements = [clean_placement(request.POST.get("out_in")),
+                       clean_placement(request.POST.get("out_in2"))]
+    out_in = _placements[0] if len(_placements) > 0 else None
+    out_in2 = _placements[1] if len(_placements) > 1 else None
 
     if not (promo or subtype):
         return Response({"error": "Выберите промо и подтип."}, status=400)
 
-    # Must-have имидж + sayi siniri (save ile ayni kural; Антикражные ворота 2).
+    # Must-have имидж + sayi siniri (save ile ayni kural).
     _max_im = max_imidzh_for_promo(promo)
     if _max_im > 0 and not _imidzh_names:
         return Response(
@@ -5272,6 +5309,13 @@ def pharmacy_equipment_update_api(request):
             status=400)
     if _max_im == 0:
         imidzh = ""
+    # Размещение temizle (save ile ayni kural).
+    if not promo_has_placement(promo):
+        out_in = out_in2 = None
+    if len(_imidzh_names) < 1:
+        out_in = None
+    if len(_imidzh_names) < 2:
+        out_in2 = None
 
     # Silinecek foto id'leri: 'delete_photo_ids' coklu alan ya da virgulle.
     _del_raw = request.POST.getlist("delete_photo_ids")
@@ -5306,7 +5350,10 @@ def pharmacy_equipment_update_api(request):
         eq.subtype = subtype
         eq.size = size
         eq.imidzh = imidzh
-        eq.save(update_fields=["promo", "subtype", "size", "imidzh"])
+        eq.out_in = (out_in or "")
+        eq.out_in2 = (out_in2 or "")
+        eq.save(update_fields=["promo", "subtype", "size", "imidzh",
+                               "out_in", "out_in2"])
 
         # 2) Istenen fotolari sil (Blob + DB).
         if del_ids:
@@ -5348,6 +5395,7 @@ def pharmacy_equipment_update_api(request):
         "pharmacy_id": eq.pharmacy_id,  # legacy pharmacy_id (tabloda ayri sutun)
         "promo": eq.promo, "subtype": eq.subtype, "size": eq.size,
         "imidzh": eq.imidzh,
+        "out_in": eq.out_in or "", "out_in2": eq.out_in2 or "",
         "photos": _equipment_photo_list(eq),
         "status": st, "status_label": _CORNER_STATUS_LABELS.get(st, str(st)),
         "hardware_status": "", "hardware_status_label": "",
@@ -5366,17 +5414,22 @@ def pharmacy_equipment_meta_api(request):
     """
     from .equipment_catalog import (
         EQUIPMENT_PROMOS, promo_requires_imidzh, max_imidzh_for_promo,
-        pos_images_for_brand, brand_from_email,
+        promo_has_placement, pos_images_for_brand, brand_from_email,
     )
     brand = brand_from_email(getattr(request.user, "email", "") or "")
-    # max_imidzh: bu promo icin secilebilecek en fazla imidж sayisi.
-    # Антикражные ворота -> 2, diger must-have -> 1, must-have degil -> 0.
-    # Frontend secim sayisini buna gore sinirlar (1 degil, en fazla max_imidzh).
+    # Her promo icin (solgar_cor.presence_image'den canli):
+    #   max_imidzh   -> secilebilecek en fazla imidж (max_image_quantity).
+    #                   must-have degil -> 0; Антикражные/Плакат/Лайтбокс/
+    #                   Хардпостер -> 2; 3Д Банка/Ролл-ап -> 1.
+    #   has_placement-> Размещение (улица/помещение) dropdown'u gosterilsin mi
+    #                   (outside_inside=1). Frontend her имидж secimi sonrasi
+    #                   bu dropdown'u gosterir ve out_in/out_in2 gonderir.
     promos = [
         {
             "name": p,
             "requires_imidzh": promo_requires_imidzh(p),
             "max_imidzh": max_imidzh_for_promo(p),
+            "has_placement": promo_has_placement(p),
         }
         for p in EQUIPMENT_PROMOS
     ]
@@ -5384,6 +5437,11 @@ def pharmacy_equipment_meta_api(request):
         "brand": brand,
         "promos": promos,
         "imidzh": pos_images_for_brand(brand),
+        # Размещение secenekleri (улица=1 / помещение=2). Frontend dropdown.
+        "placements": [
+            {"value": "1", "label": "Работает на улицу"},
+            {"value": "2", "label": "Работает на помещение"},
+        ],
     })
 
 

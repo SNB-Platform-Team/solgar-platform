@@ -622,6 +622,15 @@ class PharmacyEquipment(models.Model):
     # imidj ADI burada tutulur (gorselin kendisi Blob'da, imidj katalogunda ad->
     # url eslemesi). Must-have degilse bos kalir.
     imidzh = models.CharField("Имидж", max_length=255, blank=True)
+    # Размещение (yerlesim): имидж 'улица/помещение' secimi. Olga: улица=1,
+    # помещение=2 (tek secim). SADECE presence_image.outside_inside=1 olan
+    # promo'larda gosterilir. 2 имидж olabilen promo'larda (Антикражные ворота,
+    # Плакат, Лайтбокс, Хардпостер) her имидж kendi yerlesimini tasir:
+    #   out_in  -> 1. имидж yerlesimi  (corner_history.out_in)
+    #   out_in2 -> 2. имидж yerlesimi  (corner_history.out_in2)
+    # Bos/ilgisiz -> bos string (corner_history'de NULL yazilir).
+    out_in = models.CharField("Размещение 1", max_length=10, blank=True)
+    out_in2 = models.CharField("Размещение 2", max_length=10, blank=True)
     # Genel durum (0/1). Yeni kayitlar varsayilan 1 (aktif).
     status = models.PositiveSmallIntegerField("Статус", default=1)
     created_by = models.CharField("Создал", max_length=255, blank=True)

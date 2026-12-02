@@ -41,41 +41,145 @@ EQUIPMENT_PROMOS = [
 ]
 
 # presence_image=1 (имидж ZORUNLU) olan promo'lar — normalize edilmis anahtarla.
-# solgar_cor.presence_image'den: Ролл-ап, Лайтбокс, Антикражные ворота, Плакат.
+# Bu, solgar_cor.presence_image tablosunun KODDAKI YEDEGIDIR. Asil kaynak artik
+# DB (bkz. presence_rules); DB okunamazsa bu yedek kullanilir.
+# presence_image=1 olanlar: Ролл-ап, Лайтбокс, Антикражные ворота, Плакат,
+# Хардпостер, 3Д Банка.
 _MUST_HAVE_NORM = {
     _norm("РОЛЛ-АП"),
     _norm("ЛАЙТБОКС"),
     _norm("АНТИКРАЖНЫЕ ВОРОТА"),
     _norm("ПЛАКАТ"),
+    _norm("ХАРДПОСТЕР"),
+    _norm("3Д БАНКА"),
 }
 
-
-def promo_requires_imidzh(promo: str) -> bool:
-    """Bu promo 'must have имидж' mi? (presence_image=1). Normalize eslesme."""
-    return _norm(promo) in _MUST_HAVE_NORM
-
-
-# Imidж sayisi siniri promo'ya gore. Varsayilan must-have promo'lar 1 imidж
-# alir; SADECE Антикражные ворота 2 imidж secilebilsin (Olga/Victoria talebi:
-# girisin iki yanina iki farkli imidж). Must-have degilse 0 (imidж secilmez).
+# max_image_quantity yedegi (DB okunamazsa). solgar_cor.presence_image'den:
+#   Антикражные ворота=2, Лайтбокс=2, Плакат=2, Хардпостер=2, 3Д Банка=1, Ролл-ап=1.
 _MAX_IMIDZH_NORM = {
     _norm("АНТИКРАЖНЫЕ ВОРОТА"): 2,
+    _norm("ЛАЙТБОКС"): 2,
+    _norm("ПЛАКАТ"): 2,
+    _norm("ХАРДПОСТЕР"): 2,
+    _norm("3Д БАНКА"): 1,
+    _norm("РОЛЛ-АП"): 1,
+}
+
+# outside_inside yedegi (DB okunamazsa): Размещение (улица/помещение) dropdown'u
+# bu promo'da gosterilsin mi. presence_image'de outside_inside=1 olanlar.
+_OUTSIDE_INSIDE_NORM = {
+    _norm("АНТИКРАЖНЫЕ ВОРОТА"),
+    _norm("ЛАЙТБОКС"),
+    _norm("ПЛАКАТ"),
+    _norm("ХАРДПОСТЕР"),
+    _norm("3Д БАНКА"),
+    _norm("РОЛЛ-АП"),
 }
 
 # Imidж adlarini tek alanda saklamak icin ayirici. 'ad1 || ad2'.
 IMIDZH_SEP = " || "
 
 
+# --- solgar_cor.presence_image CANLI okuma (asil kaynak) ---------------------
+# Olga iki sutun ekledi: max_image_quantity (1 ekipmana en fazla kac имидж) ve
+# outside_inside (Размещение dropdown'u gosterilsin mi, 1=evet). Bu kurallar
+# artik DB'den okunur; Olga yeni promo ekleyince/degistirirce kod degismez.
+# normalize(class) -> {"presence": int, "max": int, "outside": int}.
+# DB okunamazsa (baglanti yok vs.) yukaridaki _*_NORM yedekleri kullanilir.
+_PRESENCE_CACHE_KEY = "equip_presence_rules_v1"
+_PRESENCE_CACHE_TTL = 900  # 15 dk
+
+
+def _presence_rules_from_db():
+    """solgar_cor.presence_image tablosunu normalize(class) -> kurallar dict'ine
+    cevir. Hata olursa None (cagiran yedege duser)."""
+    try:
+        from django.db import connections
+        with connections["refdb"].cursor() as cur:
+            cur.execute(
+                "SELECT class, presence_image, max_image_quantity, outside_inside "
+                "FROM solgar_cor.presence_image WHERE status = 1"
+            )
+            rows = cur.fetchall()
+    except Exception:
+        return None
+    out = {}
+    for cls, presence, maxq, outside in rows:
+        if not cls:
+            continue
+        out[_norm(cls)] = {
+            "presence": int(presence or 0),
+            "max": int(maxq or 0),
+            "outside": int(outside or 0),
+        }
+    return out or None
+
+
+def presence_rules():
+    """presence_image kurallarini (cache'li) dondur. DB basarili -> DB; aksi
+    halde kodtaki yedekten tureteni dondurur. Her zaman bir dict doner."""
+    try:
+        from django.core.cache import cache
+        cached = cache.get(_PRESENCE_CACHE_KEY)
+        if cached is not None:
+            return cached
+    except Exception:
+        cache = None
+    rules = _presence_rules_from_db()
+    if rules is None:
+        # Yedek: kodtaki _*_NORM kumelerinden tif bir dict uret.
+        rules = {}
+        for p in EQUIPMENT_PROMOS:
+            k = _norm(p)
+            rules[k] = {
+                "presence": 1 if k in _MUST_HAVE_NORM else 0,
+                "max": _MAX_IMIDZH_NORM.get(k, 1 if k in _MUST_HAVE_NORM else 0),
+                "outside": 1 if k in _OUTSIDE_INSIDE_NORM else 0,
+            }
+    try:
+        if cache is not None:
+            cache.set(_PRESENCE_CACHE_KEY, rules, _PRESENCE_CACHE_TTL)
+    except Exception:
+        pass
+    return rules
+
+
+def _rule_for(promo: str) -> dict:
+    """Bir promo'nun presence kurali. Normalize eslesme; bulunamazsa sifir kural."""
+    return presence_rules().get(_norm(promo), {"presence": 0, "max": 0, "outside": 0})
+
+
+def promo_requires_imidzh(promo: str) -> bool:
+    """Bu promo 'must have имидж' mi? (presence_image=1). DB -> yedek."""
+    return _rule_for(promo).get("presence", 0) == 1
+
+
 def max_imidzh_for_promo(promo: str) -> int:
-    """Bu promo icin secilebilecek EN FAZLA imidж sayisi.
-      - Антикражные ворота -> 2
-      - diger must-have promo'lar -> 1
-      - must-have degil -> 0
-    Frontend secim sayisini buna gore sinirlar; backend de ayni sinirla dogrular.
-    """
-    if not promo_requires_imidzh(promo):
+    """Bu promo icin secilebilecek EN FAZLA imidж sayisi (presence_image.
+    max_image_quantity). must-have degilse 0. DB -> yedek."""
+    r = _rule_for(promo)
+    if r.get("presence", 0) != 1:
         return 0
-    return _MAX_IMIDZH_NORM.get(_norm(promo), 1)
+    return int(r.get("max", 0)) or 1   # must-have ama max tanimsizsa en az 1
+
+
+def promo_has_placement(promo: str) -> bool:
+    """Bu promo icin Размещение (улица/помещение) dropdown'u gosterilsin mi
+    (presence_image.outside_inside=1). DB -> yedek."""
+    return _rule_for(promo).get("outside", 0) == 1
+
+
+# Размещение (out_in) kodlari: Olga -> улица=1, помещение=2. Tek secim.
+PLACEMENT_OUTSIDE = "1"   # работает на улицу
+PLACEMENT_INSIDE = "2"    # работает на помещение
+_VALID_PLACEMENTS = {PLACEMENT_OUTSIDE, PLACEMENT_INSIDE}
+
+
+def clean_placement(value) -> str | None:
+    """Frontend'den gelen yerlesim degerini dogrula. '1'/'2' -> aynen;
+    gecersiz/bos -> None (corner_history'de NULL)."""
+    s = str(value or "").strip()
+    return s if s in _VALID_PLACEMENTS else None
 
 
 def split_imidzh(imidzh: str) -> list[str]:
