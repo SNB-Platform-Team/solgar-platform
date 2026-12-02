@@ -44,6 +44,15 @@ DEBUG: bool = get_secret("DJANGO_DEBUG", "False") == "True"
 ALLOWED_HOSTS: list[str] = [
     h.strip() for h in get_secret("ALLOWED_HOSTS", "").split(",") if h.strip()
 ]
+# Azure App Service'in deploy/health-check prob'u, container'in ic IP'sine
+# (ornek 169.254.x.x) istek atar; bu IP ALLOWED_HOSTS'ta olmadigi icin Django
+# 400 doner ve deploy 'site baslamadi' diye duser. Cozum: ALLOWED_HOSTS'a IP
+# eklemek YERINE, saglik-kontrolu YOLUNU host dogrulamasindan muaf tutan bir
+# middleware (accounts.middleware.HealthCheckHostMiddleware) kullaniriz. Boylece
+# gercek trafik (fortemira.org/.ru) siki host kontrolu altinda kalir; yalnizca
+# bu yol muaf olur. Muaf tutulacak yol asagidaki ayarla belirlenir.
+# Azure portalinda App Service -> Health check yolu bununla AYNI olmalidir.
+HEALTH_CHECK_PATH: str = get_secret("HEALTH_CHECK_PATH", "/healthz/")
 
 #  Applications
 INSTALLED_APPS: list[str] = [
@@ -78,6 +87,11 @@ REST_FRAMEWORK = {
 }
 
 MIDDLEWARE: list[str] = [
+    # EN USTTE: Azure saglik-kontrolu yolunu host dogrulamasindan once yakalar
+    # (deploy prob'u container ic IP'sine Host basligi ile gelir; aksi halde
+    # DisallowedHost -> 400 -> 'site baslamadi'). Sadece HEALTH_CHECK_PATH'i
+    # kisa devre yapar; diger tum trafik normal ALLOWED_HOSTS kontrolunden gecer.
+    "accounts.middleware.HealthCheckHostMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",

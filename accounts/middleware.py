@@ -1,7 +1,37 @@
 """Middleware that records user activity (page views and actions)."""
 
+from django.conf import settings
 from django.http import HttpResponse
 from django.utils.deprecation import MiddlewareMixin
+
+
+class HealthCheckHostMiddleware:
+    """Azure App Service'in saglik-kontrolu / deploy prob'u, container'in ic
+    IP'sine (ornek 169.254.x.x) Host basligi ile istek atar. Bu IP
+    ALLOWED_HOSTS'ta olmadigi icin Django normalde 400 (DisallowedHost) doner
+    ve deploy 'site baslamadi' diye duser; IP her restart'ta degisebilir.
+
+    Bu middleware, SADECE saglik-kontrolu YOLUNA (settings.HEALTH_CHECK_PATH)
+    gelen istekleri, host dogrulamasina GIRMEDEN dogrudan 200 ile yanitlar.
+    Diger tum istekler Django'nun normal ALLOWED_HOSTS kontrolunden gecer, yani
+    gercek trafik (fortemira.org/.ru) icin guvenlik AYNEN korunur.
+
+    MIDDLEWARE listesinde EN USTTE olmalidir: host dogrulamasi asagidaki
+    middleware/katmanda yapildigindan, saglik-kontrolu yolunu ondan once
+    yakalayip kisa devre yapar. Azure portalinda App Service -> Health check
+    yolu, HEALTH_CHECK_PATH ile ayni olmalidir (varsayilan /healthz/)."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+        self.health_path = getattr(settings, "HEALTH_CHECK_PATH", "/healthz/")
+
+    def __call__(self, request):
+        # request.path host dogrulamasindan bagimsizdir (ham yoldur), bu yuzden
+        # DisallowedHost tetiklenmeden once guvenle okunabilir.
+        if request.path == self.health_path:
+            # Azure prob'u sadece 200 gormek ister; govde onemsiz.
+            return HttpResponse("ok", content_type="text/plain")
+        return self.get_response(request)
 
 
 # Bu on-eklerle baslayan yollar loglanmaz (gurultu: statik, admin, favicon...).
