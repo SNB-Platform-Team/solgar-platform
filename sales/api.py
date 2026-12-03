@@ -472,8 +472,10 @@ def pharmacy_api(request):
                 _pk_ids = set()
             _pos_class_kw["id_in"] = list(_pk_ids)
 
-    # PROMO='UPDATED' filtresi: оборудование girilmis eczanelerin PK id'leri.
-    # legacy pharmacy_id -> pharmacy_data_* PK (secili brand, status=1).
+    # PROMO='UPDATED' filtresi: оборудование girilmis VE eski PROMO'su DOLU olan
+    # eczanelerin PK id'leri (satir gosterimiyle ayni kural: bos PROMO UPDATED
+    # sayilmaz). legacy pharmacy_id -> pharmacy_data_* PK (secili brand, status=1,
+    # promo bos/NULL degil).
     if _promo_updated:
         from .repositories import PharmacyRepository
         _upd_legacy = _equipment_legacy_ids(brand)
@@ -483,6 +485,7 @@ def pharmacy_api(request):
                 _upd_pk = set(
                     _model.objects.filter(status=1,
                                           pharmacy_id__in=list(_upd_legacy))
+                    .exclude(promo__isnull=True).exclude(promo="")
                     .values_list("id", flat=True)
                 )
             except Exception:
@@ -517,13 +520,18 @@ def pharmacy_api(request):
     rows = []
     for rec in result["records"]:
         _rec_pid = getattr(rec, "pharmacy_id", None)
-        _is_updated = bool(_rec_pid) and _rec_pid in _equip_ids
+        _has_equip = bool(_rec_pid) and _rec_pid in _equip_ids
+        # 'UPDATED' SADECE PROMO zaten DOLU (eski deger var: баннер/стойка/...) VE
+        # o eczaneye оборудование girilmisse yazilir. PROMO bos ise dokunulmaz
+        # (bos kalir) — Olga: bos satira UPDATED eklenmez.
+        _old_promo = (getattr(rec, "promo", "") or "").strip()
+        _is_updated = _has_equip and bool(_old_promo)
         row = []
         for k in col_keys:
             v = getattr(rec, k, "")
             if k == "brand" and not (v or "").strip():
                 v = brand
-            # оборудование girilmis eczanede PROMO -> 'UPDATED' (eski degeri gizler).
+            # оборудование girilmis + PROMO doluysa -> 'UPDATED' (eski degeri gizler).
             elif k == "promo" and _is_updated:
                 v = PROMO_UPDATED_LABEL
             row.append(_json_safe(v))
@@ -686,6 +694,7 @@ def pharmacy_export_api(request):
                 _upd_pk = set(
                     _model.objects.filter(status=1,
                                           pharmacy_id__in=list(_equip_ids))
+                    .exclude(promo__isnull=True).exclude(promo="")
                     .values_list("id", flat=True)
                 )
             except Exception:
@@ -704,7 +713,11 @@ def pharmacy_export_api(request):
                                    **_extra_kw, **filters)
             for rec in result["records"]:
                 _rec_pid = getattr(rec, "pharmacy_id", None)
-                _is_updated = bool(_rec_pid) and _rec_pid in _equip_ids
+                _has_equip = bool(_rec_pid) and _rec_pid in _equip_ids
+                # 'UPDATED' sadece PROMO dolu + оборудование girilmisse (pharmacy_api
+                # ile ayni kural); bos PROMO'ya dokunulmaz.
+                _old_promo = (getattr(rec, "promo", "") or "").strip()
+                _is_updated = _has_equip and bool(_old_promo)
                 row = []
                 for k in col_keys:
                     v = getattr(rec, k, "")
