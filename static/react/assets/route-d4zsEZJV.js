@@ -1,1 +1,0 @@
-import{t as e}from"./authenticated-layout-DXI71RcH.js";var t=e;export{t as component};
