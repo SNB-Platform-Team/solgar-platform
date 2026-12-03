@@ -421,6 +421,13 @@ def pharmacy_api(request):
         "marketing_staff", "pharmacy_activeness", "pharmacy_address",
     ]
     filters = {k: (request.GET.get(k) or "").strip() for k in fkeys}
+    # PROMO='UPDATED' filtresi OZELDIR: 'UPDATED' gercek bir promo degeri degil,
+    # оборудование girilmis eczaneleri gosteren turetilmis bir isarettir. Bu
+    # secilince normal promo (db degeri) filtresi UYGULANMAZ; bunun yerine
+    # asagida id_in = (ekipmani olan eczanelerin PK'si) olarak filtrelenir.
+    _promo_updated = filters.get("promo", "") == PROMO_UPDATED_LABEL
+    if _promo_updated:
+        filters["promo"] = ""   # db promo filtresini devre disi birak
 
     # Satir-seviyesi guvenlik: SADECE saf saha temsilcisi (medrep) kendi
     # aptekalarini gorur. Yonetici/menecer — "Аптеки Обзор" (PHARM_MGR) ekrani
@@ -465,6 +472,31 @@ def pharmacy_api(request):
                 _pk_ids = set()
             _pos_class_kw["id_in"] = list(_pk_ids)
 
+    # PROMO='UPDATED' filtresi: оборудование girilmis eczanelerin PK id'leri.
+    # legacy pharmacy_id -> pharmacy_data_* PK (secili brand, status=1).
+    if _promo_updated:
+        from .repositories import PharmacyRepository
+        _upd_legacy = _equipment_legacy_ids(brand)
+        if _upd_legacy:
+            try:
+                _model = PharmacyRepository()._model_for(brand)
+                _upd_pk = set(
+                    _model.objects.filter(status=1,
+                                          pharmacy_id__in=list(_upd_legacy))
+                    .values_list("id", flat=True)
+                )
+            except Exception:
+                _upd_pk = set()
+        else:
+            _upd_pk = set()
+        # POS-class filtresi de id_in kullaniyorsa IKISININ KESISIMI (iki kosul
+        # birden). Yoksa dogrudan UPDATED kumesi. Bos kume -> hicbir satir.
+        if "id_in" in _pos_class_kw:
+            _pos_class_kw["id_in"] = list(
+                set(_pos_class_kw["id_in"]) & _upd_pk)
+        else:
+            _pos_class_kw["id_in"] = list(_upd_pk) if _upd_pk else [-1]
+
     try:
         result = service.query(brand=brand, search=search, page=page,
                                **_country_kw, **_pos_class_kw, **filters)
@@ -474,17 +506,26 @@ def pharmacy_api(request):
     # Model instance'larini satir listesine cevir (secili kolonlar)
     col_keys = [c[0] for c in _PHARMACY_API_COLUMNS]
     col_labels = [c[1] for c in _PHARMACY_API_COLUMNS]
+    # PROMO='UPDATED': YENI platformdan (оборудование) giris yapilmis eczanelerin
+    # legacy pharmacy_id kumesi. Satirin pharmacy_id'si bu kumedeyse PROMO
+    # hucresi eski deger yerine 'UPDATED' gosterir.
+    _equip_ids = _equipment_legacy_ids(brand)
     # BRAND kolonu: PharmacySolgar modelinde 'brand' alani YOK (sadece Bounty'de
     # var) -> getattr bos/None doner, kolon bos gorunurdu (Olga). Bu ekran zaten
     # brand'e gore filtreli (sagdaki dropdown), yani hangi marka oldugu bellidir:
     # satir brand'i bos ise secili brand'i goster (SOLGAR/OBF/BOUNTY).
     rows = []
     for rec in result["records"]:
+        _rec_pid = getattr(rec, "pharmacy_id", None)
+        _is_updated = bool(_rec_pid) and _rec_pid in _equip_ids
         row = []
         for k in col_keys:
             v = getattr(rec, k, "")
             if k == "brand" and not (v or "").strip():
                 v = brand
+            # оборудование girilmis eczanede PROMO -> 'UPDATED' (eski degeri gizler).
+            elif k == "promo" and _is_updated:
+                v = PROMO_UPDATED_LABEL
             row.append(_json_safe(v))
         rows.append(row)
 
@@ -617,6 +658,11 @@ def pharmacy_export_api(request):
         "marketing_staff", "pharmacy_activeness", "pharmacy_address",
     ]
     filters = {k: (request.GET.get(k) or "").strip() for k in fkeys}
+    # PROMO='UPDATED' filtresi (pharmacy_api ile ayni mantik): turetilmis isaret,
+    # db promo filtresi uygulanmaz; оборудование girilmis eczanelere gore id_in.
+    _promo_updated = filters.get("promo", "") == PROMO_UPDATED_LABEL
+    if _promo_updated:
+        filters["promo"] = ""
 
     user = getattr(request, "user", None)
     if _is_row_restricted(user, "PHARM_MGR"):
@@ -627,6 +673,27 @@ def pharmacy_export_api(request):
             name = ""
         filters["marketing_staff"] = name or "\x00__no_medrep_match__"
 
+    # оборудование girilmis eczanelerin legacy pharmacy_id kumesi (hem 'UPDATED'
+    # satir etiketi hem de UPDATED filtresi icin).
+    _equip_ids = _equipment_legacy_ids(brand)
+
+    _extra_kw = {}
+    if _promo_updated:
+        from .repositories import PharmacyRepository
+        if _equip_ids:
+            try:
+                _model = PharmacyRepository()._model_for(brand)
+                _upd_pk = set(
+                    _model.objects.filter(status=1,
+                                          pharmacy_id__in=list(_equip_ids))
+                    .values_list("id", flat=True)
+                )
+            except Exception:
+                _upd_pk = set()
+        else:
+            _upd_pk = set()
+        _extra_kw["id_in"] = list(_upd_pk) if _upd_pk else [-1]
+
     col_keys = [c[0] for c in _PHARMACY_API_COLUMNS]
     col_labels = [c[1] for c in _PHARMACY_API_COLUMNS]
     rows = []
@@ -634,9 +701,17 @@ def pharmacy_export_api(request):
         page = 1
         while True:
             result = service.query(brand=brand, search=search, page=page,
-                                   **filters)
+                                   **_extra_kw, **filters)
             for rec in result["records"]:
-                rows.append([_json_safe(getattr(rec, k, "")) for k in col_keys])
+                _rec_pid = getattr(rec, "pharmacy_id", None)
+                _is_updated = bool(_rec_pid) and _rec_pid in _equip_ids
+                row = []
+                for k in col_keys:
+                    v = getattr(rec, k, "")
+                    if k == "promo" and _is_updated:
+                        v = PROMO_UPDATED_LABEL
+                    row.append(_json_safe(v))
+                rows.append(row)
             if not result.get("has_next"):
                 break
             page += 1
@@ -1895,7 +1970,9 @@ def pharmacy_filter_options_api(request):
         "chains": _safe(repo.chains, brand, country=country),
         "categories": _safe(repo.pharmacy_categories, brand),
         "types": _safe(repo.pharmacy_types, brand),
-        "promos": _safe(repo.promos, brand),
+        # promos: eski PROMO degerleri (стойка/баннер/...) + 'UPDATED'. UPDATED,
+        # оборудование girilmis eczaneleri filtrelemek icin eklenir (en basta).
+        "promos": [PROMO_UPDATED_LABEL] + _safe(repo.promos, brand),
         "marketing_staff": _safe(repo.marketing_staff, brand),
         "assortiments": _safe(repo.assortiments, brand),
         "skus": _safe(repo.skus, brand),
@@ -4773,6 +4850,33 @@ def _pharmacy_pk_ids_by_pos_class(brand_full, classes):
         .values_list("id", flat=True)
     )
     return pk_ids
+
+
+# PROMO sutununda 'UPDATED' etiketi: bir eczaneye YENI platformdan (оборудование
+# / PharmacyEquipment) giris yapildiysa, o eczanenin eski PROMO degeri
+# (стойка/баннер/...) yerine 'UPDATED' gosterilir ve filtrede ayri bir secenek
+# olur. Isaretin kaynagi: o eczane icin EN AZ 1 PharmacyEquipment kaydi olmasi.
+PROMO_UPDATED_LABEL = "UPDATED"
+
+
+def _equipment_legacy_ids(brand_full) -> set:
+    """Secili brand'te EN AZ 1 PharmacyEquipment (оборудование) kaydi olan
+    eczanelerin legacy pharmacy_id kumesi. PROMO='UPDATED' isareti bununla
+    belirlenir. Class filtresi YOK (herhangi bir ekipman yeter).
+    Hata olursa bos kume (isaret gosterilmez, satirlar bozulmaz)."""
+    from .models import PharmacyEquipment
+    try:
+        brand_code = _equip_brand_code(brand_full)  # SL / BN
+        eq_qs = PharmacyEquipment.objects.all()
+        if brand_code == "BN":
+            eq_qs = (eq_qs.filter(brand__iexact="BOUNTY")
+                     | eq_qs.filter(brand__iexact="BN"))
+        else:
+            eq_qs = (eq_qs.exclude(brand__iexact="BOUNTY")
+                     .exclude(brand__iexact="BN"))
+        return {pid for pid in eq_qs.values_list("pharmacy_id", flat=True) if pid}
+    except Exception:
+        return set()
 
 
 def _lookup_image_id(imidzh, brand_code):
