@@ -3410,6 +3410,24 @@ def pharmacy_upload_preview_api(request):
         if not parsed:
             return Response({"error": "В файле не найдено ни одной строки с данными."}, status=400)
 
+        # Bu zincirin config'inde AYRI bir stok ('Остаток') kolonu tanimli mi?
+        # VASHA№1/GUBERNSKY gibi dosyalarda satis ve stok AYNI sayfada, ayri
+        # kolonlarda durur (count=satis, remains_count=stok). Boyle dosyalarda
+        # stok 0 GERCEK 0'dir; satis miktarina DUSULMEMELIDIR. Yalniz-stok
+        # vertical dosyalarinda (MAGNIT/GARMONIYA/FARMACEVT) remains_count bos;
+        # miktar COUNT'ta gelir, REMAINING 0'dir -> COUNT'a dusulur. Bu bayrak
+        # ikisini ayirir (asagida is_stock toplama mantiginde kullanilir).
+        _stock_has_remains_col = False
+        if is_stock:
+            try:
+                from .pharmacy_all_configs import get_config as _get_cfg
+                _scfg, _ = _get_cfg(chain_name or file_name, country, is_stock=True)
+                _stock_has_remains_col = bool(
+                    getattr(_scfg, "remains_count", "") if _scfg is not None else ""
+                )
+            except Exception:
+                _stock_has_remains_col = False
+
         def _brand(product, manufacturer=""):
             if _file_brand:
                 return _file_brand
@@ -3463,15 +3481,27 @@ def pharmacy_upload_preview_api(request):
         for r in parsed:
             brand = _brand(r.get("PRODUCT"), r.get("MANUFACTURER"))
             if is_stock:
-                # STOK: parse edilen miktar COUNT/AMOUNT'ta gelir -> REMAINING'e
-                # tasi, satis alanlarini 0 yap. (Vertical config'leri miktari
-                # dogrudan REMAINING_*'a koymus olabilir; COUNT bossa oradan al.)
-                rc = _int(r.get("COUNT"))
-                ra = _dec(r.get("AMOUNT"))
-                if rc == 0 and _int(r.get("REMAINING_COUNT")):
+                if _stock_has_remains_col:
+                    # Config'de AYRI stok kolonu var (VASHA№1/GUBERNSKY): satis ve
+                    # stok ayni sayfada. Stok YALNIZCA 'Остаток' (REMAINING_*)
+                    # kolonundan alinir; COUNT (satis) HIC kullanilmaz. Stok 0 ise
+                    # gercek 0'dir (urun satilmis, kalan stok yok) -> satis
+                    # miktarina DUSULMEZ. Eski COUNT-once mantigi bu satirlarda
+                    # satisi stok sayip toplami sisiriyordu (VASHA agustos: FM
+                    # 11250 vs Excel 11241, +9). Dogru toplam: sadece Остаток.
                     rc = _int(r.get("REMAINING_COUNT"))
-                if ra == 0 and _dec(r.get("REMAINING_AMOUNT")):
                     ra = _dec(r.get("REMAINING_AMOUNT"))
+                else:
+                    # Yalniz-stok vertical dosyalari (MAGNIT/GARMONIYA/FARMACEVT):
+                    # miktar dogrudan COUNT/AMOUNT'ta gelir; ayri stok kolonu yok.
+                    # COUNT bossa yine de REMAINING'e dusulur (bazi config'ler
+                    # miktari dogrudan REMAINING_*'a koymus olabilir).
+                    rc = _int(r.get("COUNT"))
+                    ra = _dec(r.get("AMOUNT"))
+                    if rc == 0 and _int(r.get("REMAINING_COUNT")):
+                        rc = _int(r.get("REMAINING_COUNT"))
+                    if ra == 0 and _dec(r.get("REMAINING_AMOUNT")):
+                        ra = _dec(r.get("REMAINING_AMOUNT"))
                 sale_c = 0
                 sale_a = _Dec("0")
                 disp_c = rc
