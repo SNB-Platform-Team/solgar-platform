@@ -4583,6 +4583,11 @@ def pharmacy_create_api(request):
     brand = (data.get("brand") or "SOLGAR").strip()
     Model = _pharmacy_model(brand)
 
+    # SATIR-GUVENLIGI: TM yalniz kendi kapsamindaki region'a yeni eczane ekler.
+    _cr_err = _can_create_pharmacy_in_region(request.user, data)
+    if _cr_err:
+        return Response({"error": _cr_err}, status=403)
+
     force = bool(data.get("force") or data.get("force_save"))
     pharmacy_no = (data.get("pharmacy_no") or "").strip()
 
@@ -4676,6 +4681,15 @@ def pharmacy_update_api(request):
     except Model.DoesNotExist:
         return Response({"error": "Аптека не найдена."}, status=404)
 
+    # SATIR-GUVENLIGI: kullanici yalniz GORDUGU (kapsamindaki) eczaneyi
+    # duzenleyebilir — medrep->kendi, TM->bolge, yonetici->hepsi. Region
+    # degistirmede AYRICA yeni region de kapsamda olmali (menecer eczaneyi
+    # kapsami disina tasiyip erisilemez yapmasin). _can_edit_pharmacy_obj:
+    # hem mevcut eczane hem (region degisiyorsa) hedef region kontrolu.
+    _edit_err = _can_edit_pharmacy_obj(request.user, obj, data)
+    if _edit_err:
+        return Response({"error": _edit_err}, status=403)
+
     # Degisiklik ozeti icin save ONCESI degerleri yakala.
     _before = _snapshot_fields(obj, _PHARMACY_FIELD_LABELS_RU)
     _pharmacy_apply_fields(obj, data)
@@ -4705,6 +4719,11 @@ def pharmacy_delete_api(request):
         obj = Model.objects.using("refdb").get(id=obj_id)
     except Model.DoesNotExist:
         return Response({"error": "Аптека не найдена."}, status=404)
+
+    # SATIR-GUVENLIGI: kullanici yalniz kapsamindaki eczaneyi silebilir.
+    _del_err = _can_edit_pharmacy_obj(request.user, obj, {})
+    if _del_err:
+        return Response({"error": _del_err}, status=403)
 
     obj.status = 0
     try:
@@ -4907,6 +4926,84 @@ def _user_can_access_pharmacy(user, legacy_pid, brand) -> bool:
     # Buraya kalan: menecer (PHARM_MGR, is_staff=False) -> ulke kisiti gecti,
     # satir kisiti yok -> erisebilir.
     return True
+
+
+def _can_edit_pharmacy_obj(user, obj, data):
+    """Kullanici bu eczane KAYDINI (obj) duzenleyebilir mi? Yetki varsa ""
+    (bos) doner; yoksa RUSCA hata metni doner (cagiran 403 ile yanitlar).
+
+    Kurallar (satir-guvenligi, tabloyla ayni):
+      - is_staff / superuser / menecer (PHARM_MGR) -> tam yetki.
+      - medrep (saf saha) -> yalniz kendi marketing_staff'indaki eczane.
+      - territory_manager -> yalniz kendi region kapsamindaki eczane; AYRICA
+        region degistiriliyorsa HEDEF region de kapsamda olmali (eczaneyi
+        kapsami disina tasiyip erisilemez yapmasin).
+      - ulke kisiti (coklu) -> eczane country'si kullanicinin izninde olmali.
+    obj zaten yuklenmis (ekstra sorgu yok); 'data' istekteki yeni degerler."""
+    staff = (getattr(user, "is_superuser", False) or getattr(user, "is_staff", False))
+    if staff:
+        return ""
+
+    cur_region = (getattr(obj, "region", "") or "").strip()
+    cur_ms = (getattr(obj, "marketing_staff", "") or "").strip()
+    cur_country = (getattr(obj, "country", "") or "").strip()
+
+    # Ulke kisiti.
+    _cmode, _ccountries = _user_country_filter(user)
+    if _cmode == "only" and cur_country not in set(_ccountries):
+        return "Нет доступа к аптекам этой страны."
+    if _cmode == "except" and cur_country in set(_ccountries):
+        return "Нет доступа к аптекам этой страны."
+
+    # Territory manager -> mevcut region + (degisiyorsa) hedef region kapsamda.
+    if _tm_is_territory_manager(user):
+        scope = _tm_scope_regions(user)   # None=sinirsiz, set=kapsam
+        if scope is not None:
+            if cur_region not in scope:
+                return "Эта аптека вне вашей территории."
+            # region degistiriliyorsa hedef de kapsamda olmali
+            if "region" in (data or {}):
+                new_region = (str(data.get("region")) or "").strip()
+                if new_region and new_region not in scope:
+                    return "Нельзя перенести аптеку в регион вне вашей территории."
+        return ""
+
+    # Saf medrep -> kendi marketing_staff'i.
+    if _is_row_restricted(user, "PHARM_MGR"):
+        try:
+            myname = _medrep_name_from_email(getattr(user, "email", "") or "")
+        except Exception:
+            myname = ""
+        if not myname or cur_ms != myname:
+            return "Нет доступа к этой аптеке."
+        return ""
+
+    # Menecer (PHARM_MGR, is_staff=False): ulke kisiti gecti, satir kisiti yok.
+    return ""
+
+
+def _can_create_pharmacy_in_region(user, data):
+    """Kullanici YENI eczaneyi bu region'da olusturabilir mi? Yetki varsa ""
+    doner; yoksa RUSCA hata. TM yalniz kendi kapsamindaki region'a yeni eczane
+    ekleyebilir; staff/menecer/medrep icin region kisiti yok (medrep'in yeni
+    eczanesi zaten kendi adiyla kaydedilir). Ulke kisiti herkese uygulanir."""
+    if getattr(user, "is_superuser", False) or getattr(user, "is_staff", False):
+        return ""
+    # Ulke kisiti.
+    new_country = (str((data or {}).get("country")) or "").strip()
+    _cmode, _ccountries = _user_country_filter(user)
+    if _cmode == "only" and new_country and new_country not in set(_ccountries):
+        return "Нет доступа к аптекам этой страны."
+    if _cmode == "except" and new_country in set(_ccountries):
+        return "Нет доступа к аптекам этой страны."
+    # TM -> yeni eczane region'u kapsamda olmali.
+    if _tm_is_territory_manager(user):
+        scope = _tm_scope_regions(user)
+        if scope is not None:
+            new_region = (str((data or {}).get("region")) or "").strip()
+            if new_region and new_region not in scope:
+                return "Нельзя создать аптеку в регионе вне вашей территории."
+    return ""
 
 
 def _pharmacy_address_by_legacy(legacy_pid, brand):
@@ -5930,11 +6027,21 @@ def pharmacy_bulk_save_api(request):
                         obj = Model.objects.using("refdb").get(id=rid)
                     except Model.DoesNotExist:
                         continue
+                    # SATIR-GUVENLIGI: yalniz kapsamdaki eczane guncellenebilir;
+                    # region degisiyorsa hedef de kapsamda olmali.
+                    _e = _can_edit_pharmacy_obj(request.user, obj, r)
+                    if _e:
+                        return Response({"error": _e}, status=403)
                     _pharmacy_apply_fields(obj, r)
                     obj.entry_user = entry_user
                     obj.save(using="refdb")
                     updated += 1
                 else:
+                    # YENI eczane: TM/medrep yalniz KENDI kapsaminda olusturabilsin
+                    # (region hedefi kapsam disindaysa reddet). staff/menecer serbest.
+                    _e = _can_create_pharmacy_in_region(request.user, r)
+                    if _e:
+                        return Response({"error": _e}, status=403)
                     obj = Model(status=1)
                     _pharmacy_apply_fields(obj, r)
                     obj.entry_user = entry_user
