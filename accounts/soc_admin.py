@@ -274,31 +274,6 @@ def _top_error_paths(since, limit=10):
     return list(qs)
 
 
-def _recent_data_moves(since, limit=40):
-    """Son veri hareketi: UPLOAD / DELETE + export (path'te /export/)."""
-    qs = (
-        ActivityLog.objects
-        .filter(timestamp__gte=since)
-        .select_related("user")
-        .order_by("-timestamp")
-    )
-    out = []
-    for a in qs[:300]:
-        is_export = "/export/" in (a.path or "")
-        if a.action_type in ("UPLOAD", "DELETE", "CREATE") or is_export:
-            out.append({
-                "user": getattr(a.user, "username", None) or "—",
-                "action": "EXPORT" if is_export else a.action_type,
-                "screen": a.screen or "",
-                "path": a.path or "",
-                "ip": a.ip_address or "",
-                "time": timezone.localtime(a.timestamp),
-            })
-        if len(out) >= limit:
-            break
-    return out
-
-
 # --- Veri hareketi periyot filtresi (24s / 7g / 30g) ---
 # SOC panelindeki "Движение данных" bolumu artik secilebilir pencere kullanir.
 # Giris/brute-force kartlari GERCEK-ZAMANLI guvenlik sinyali oldugu icin 24s
@@ -311,22 +286,100 @@ DM_PERIODS = {
 DM_PERIOD_DEFAULT = "24h"
 
 
-def _data_movement(period_key):
-    """Secili pencere icin veri-hareketi ozeti: загрузки/удаления/экспорт/
-    создания sayilari + detay tablosu. period_key DM_PERIODS anahtari."""
+DM_PAGE_SIZE = 20     # tabloda sayfa basina satir
+
+# Veri-hareketi tablosunda gosterilen eylem tipleri (VIEW/REPORT gurultu, haric).
+# 'EXPORT' gercek bir action_type DEGIL; path'te '/export/' gecen kayitlar icin
+# sanal tip. Dropdown'da secilebilir; sorgu tarafinda Q ile cozulur.
+DM_ACTION_TYPES = ["UPLOAD", "DELETE", "CREATE", "UPDATE", "EXPORT"]
+DM_ACTION_LABELS = {
+    "UPLOAD": "Загрузка", "DELETE": "Удаление", "CREATE": "Создание",
+    "UPDATE": "Изменение", "EXPORT": "Экспорт",
+}
+
+
+def _dm_base_qs(since):
+    """Veri-hareketi temel sorgusu: pencere icinde, yalniz anlamli eylemler
+    (UPLOAD/DELETE/CREATE/UPDATE) VEYA export (path '/export/'). VIEW/REPORT
+    gibi gurultu haric. DB tarafinda filtrelenir (Python dongusu YOK)."""
+    from django.db.models import Q
+    return (
+        ActivityLog.objects
+        .filter(timestamp__gte=since)
+        .filter(Q(action_type__in=["UPLOAD", "DELETE", "CREATE", "UPDATE"])
+                | Q(path__contains="/export/"))
+    )
+
+
+def _data_movement(period_key, action="", user_id="", page=1):
+    """Secili pencere + filtreler icin veri-hareketi: ozet sayilar, dropdown
+    secenekleri ve SAYFALANMIS tablo. Tum agir is DB'de (count + LIMIT/OFFSET);
+    30g'de bile tek sayfa hafif -> 502 yok.
+
+    action: '' (hepsi) | UPLOAD/DELETE/CREATE/UPDATE/EXPORT
+    user_id: '' (hepsi) | ActivityLog.user_id
+    page: 1-tabanli sayfa no."""
+    from django.db.models import Q
     pk = period_key if period_key in DM_PERIODS else DM_PERIOD_DEFAULT
     spec = DM_PERIODS[pk]
     since = _since(hours=spec["hours"], days=spec["days"])
 
     base = ActivityLog.objects.filter(timestamp__gte=since)
+    # Ozet sayilar (her zaman TUM pencere, filtreden bagimsiz) — hepsi DB count.
     uploads = base.filter(action_type="UPLOAD").count()
     deletes = base.filter(action_type="DELETE").count()
     creates = base.filter(action_type="CREATE").count()
-    # export: action_type REPORT/VIEW olabilir ama path'te /export/ var -> ayri say.
     exports = base.filter(path__contains="/export/").count()
 
-    # Pencere buyudukce tabloyu biraz daha uzun goster (30g'de daha cok satir).
-    tbl_limit = 40 if pk == "24h" else (80 if pk == "7d" else 150)
+    # --- Tablo sorgusu (filtre + sayfalama, DB tarafinda) ---
+    qs = _dm_base_qs(since).select_related("user")
+    if action == "EXPORT":
+        qs = qs.filter(path__contains="/export/")
+    elif action in ("UPLOAD", "DELETE", "CREATE", "UPDATE"):
+        # export satirlarini bu tipe sokmamak icin: action_type eslesmeli
+        qs = qs.filter(action_type=action)
+    if user_id:
+        try:
+            qs = qs.filter(user_id=int(user_id))
+        except (ValueError, TypeError):
+            user_id = ""
+    qs = qs.order_by("-timestamp")
+
+    total_rows = qs.count()
+    num_pages = max(1, (total_rows + DM_PAGE_SIZE - 1) // DM_PAGE_SIZE)
+    try:
+        page = int(page)
+    except (ValueError, TypeError):
+        page = 1
+    page = max(1, min(page, num_pages))
+    off = (page - 1) * DM_PAGE_SIZE
+    rows = []
+    for a in qs[off:off + DM_PAGE_SIZE]:
+        is_export = "/export/" in (a.path or "")
+        rows.append({
+            "user": getattr(a.user, "username", None) or "—",
+            "action": "EXPORT" if is_export else a.action_type,
+            "screen": a.screen or "",
+            "path": a.path or "",
+            "ip": a.ip_address or "",
+            "time": timezone.localtime(a.timestamp),
+        })
+
+    # Dropdown kullanici listesi: bu pencerede veri-hareketi olan kullanicilar.
+    user_opts = list(
+        _dm_base_qs(since)
+        .filter(user__isnull=False)
+        .values_list("user_id", "user__username")
+        .distinct()
+        .order_by("user__username")
+    )
+
+    # Sayfalama icin diger filtreleri koruyan query-string parcasi.
+    qs_keep = f"dm_period={pk}"
+    if action:
+        qs_keep += f"&dm_action={action}"
+    if user_id:
+        qs_keep += f"&dm_user={user_id}"
 
     return {
         "period": pk,
@@ -337,13 +390,30 @@ def _data_movement(period_key):
         "creates": creates,
         "exports": exports,
         "total": uploads + deletes + creates + exports,
-        "rows": _recent_data_moves(since, limit=tbl_limit),
+        "rows": rows,
+        # filtre durumu + secenekler
+        "action": action,
+        "action_opts": [{"key": k, "label": DM_ACTION_LABELS[k]} for k in DM_ACTION_TYPES],
+        "user_id": str(user_id),
+        "user_opts": [{"id": uid, "name": uname} for uid, uname in user_opts],
+        # sayfalama
+        "page": page,
+        "num_pages": num_pages,
+        "total_filtered": total_rows,
+        "page_size": DM_PAGE_SIZE,
+        "has_prev": page > 1,
+        "has_next": page < num_pages,
+        "prev_page": page - 1,
+        "next_page": page + 1,
+        "qs_keep": qs_keep,
+        "page_range": list(range(1, num_pages + 1)) if num_pages <= 12 else None,
     }
 
 
-def _soc_context(dm_period=DM_PERIOD_DEFAULT):
-    """Paneldeki tum verileri hesapla (CANLI). dm_period: veri-hareketi
-    bolumunun zaman penceresi (24h/7d/30d); diger kartlar 24s sabit."""
+def _soc_context(dm_period=DM_PERIOD_DEFAULT, dm_action="", dm_user="", dm_page=1):
+    """Paneldeki tum verileri hesapla (CANLI). dm_* parametreleri yalniz
+    veri-hareketi bolumunu etkiler (pencere/eylem/kullanici filtresi + sayfa);
+    diger kartlar 24s sabit."""
     s24 = _since(hours=24)
     s7d = _since(days=7)
 
@@ -428,7 +498,8 @@ def _soc_context(dm_period=DM_PERIOD_DEFAULT):
         "new_ip_logins": new_ips[:20],
         "off_hours_logins": off_hours[:20],
         "recent_failed": recent_failed,
-        "data_movement": _data_movement(dm_period),
+        "data_movement": _data_movement(dm_period, action=dm_action,
+                                        user_id=dm_user, page=dm_page),
         "access_violations": access_violations,
         "server_errors": server_errors,
         "top_error_paths": top_error_paths,
@@ -457,14 +528,20 @@ class SocPanelAdmin(admin.ModelAdmin):
 
     def changelist_view(self, request, extra_context=None):
         import json as _json
-        # Veri-hareketi bolumu icin secili periyot (?dm_period=24h/7d/30d).
+        # Veri-hareketi bolumu filtreleri (?dm_period / dm_action / dm_user / dm_page).
         dm_period = (request.GET.get("dm_period") or DM_PERIOD_DEFAULT).strip()
         if dm_period not in DM_PERIODS:
             dm_period = DM_PERIOD_DEFAULT
+        dm_action = (request.GET.get("dm_action") or "").strip().upper()
+        if dm_action not in DM_ACTION_TYPES:
+            dm_action = ""
+        dm_user = (request.GET.get("dm_user") or "").strip()
+        dm_page = request.GET.get("dm_page") or 1
         ctx = {
             **self.admin_site.each_context(request),
             "title": "SOC Панель — безопасность",
-            "soc": _soc_context(dm_period=dm_period),
+            "soc": _soc_context(dm_period=dm_period, dm_action=dm_action,
+                                dm_user=dm_user, dm_page=dm_page),
         }
         soc = ctx["soc"]
         # Chart.js verilerini JSON olarak template'e gec.

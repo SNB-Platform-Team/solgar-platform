@@ -51,6 +51,23 @@
   .soc-mini .m.del .n { color:#c9302c; }
   .soc-mini .m.exp .n { color:#8250df; }
   .soc-h2row { display:flex; align-items:center; flex-wrap:wrap; }
+  /* Dropdown filtre formu */
+  .soc-dmform { display:flex; align-items:center; flex-wrap:wrap; gap:16px; margin:0 0 12px; }
+  .soc-dmform label { font-size:12px; color:#555; font-weight:600; }
+  .soc-dmform select { margin-left:6px; font-size:13px; padding:4px 8px; border:1px solid #cfcfcf;
+    border-radius:6px; background:#fff; min-width:150px; }
+  .soc-clear { font-size:12px; color:#c9302c; text-decoration:none; }
+  .soc-clear:hover { text-decoration:underline; }
+  /* Sayfalama */
+  .soc-pager { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+    gap:10px; margin-top:12px; }
+  .soc-pager-info { font-size:12px; color:#777; }
+  .soc-pager-nav { display:inline-flex; gap:4px; align-items:center; }
+  .soc-pager-nav a, .soc-pager-nav span { font-size:12px; padding:4px 10px; border-radius:6px;
+    border:1px solid #d6d6d6; text-decoration:none; color:#444; background:#fafafa; }
+  .soc-pager-nav a:hover { border-color:#b5b5b5; }
+  .soc-pager-nav .cur { background:#2d6a4f; border-color:#2d6a4f; color:#fff; font-weight:700; }
+  .soc-pager-nav .disabled { color:#bbb; background:#f5f5f5; }
 </style>
 {% endblock %}
 
@@ -242,7 +259,7 @@
     </div>
     <div id="data-movement" style="border-bottom:1px solid #eee;margin:8px 0 12px;"></div>
 
-    <!-- Secili pencere ozet sayilari -->
+    <!-- Secili pencere ozet sayilari (filtreden bagimsiz, tum pencere) -->
     <div class="soc-mini">
       <div class="m up"><div class="n">{{ soc.data_movement.uploads }}</div><div class="l">Загрузок</div></div>
       <div class="m del"><div class="n">{{ soc.data_movement.deletes }}</div><div class="l">Удалений</div></div>
@@ -250,6 +267,31 @@
       <div class="m"><div class="n">{{ soc.data_movement.creates }}</div><div class="l">Создано записей</div></div>
       <div class="m"><div class="n">{{ soc.data_movement.total }}</div><div class="l">Всего за {{ soc.data_movement.period_label }}</div></div>
     </div>
+
+    <!-- Dropdown filtreler (Действие + Пользователь). Degisince otomatik gonder;
+         sayfa 1'e doner, periyot korunur (gizli alan). -->
+    <form method="get" class="soc-dmform" id="dm-filter-form">
+      <input type="hidden" name="dm_period" value="{{ soc.data_movement.period }}">
+      <label>Действие:
+        <select name="dm_action" onchange="document.getElementById('dm-filter-form').submit()">
+          <option value="">Все</option>
+          {% for a in soc.data_movement.action_opts %}
+            <option value="{{ a.key }}" {% if a.key == soc.data_movement.action %}selected{% endif %}>{{ a.label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Пользователь:
+        <select name="dm_user" onchange="document.getElementById('dm-filter-form').submit()">
+          <option value="">Все</option>
+          {% for u in soc.data_movement.user_opts %}
+            <option value="{{ u.id }}" {% if soc.data_movement.user_id == u.id|stringformat:"s" %}selected{% endif %}>{{ u.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% if soc.data_movement.action or soc.data_movement.user_id %}
+        <a class="soc-clear" href="?dm_period={{ soc.data_movement.period }}#data-movement">Сбросить</a>
+      {% endif %}
+    </form>
 
     {% if soc.data_movement.rows %}
     <table class="soc-table">
@@ -266,9 +308,34 @@
         {% endfor %}
       </tbody>
     </table>
-    <div class="soc-note">Показаны последние события за {{ soc.data_movement.period_label }}
-      (таблица ограничена; счётчики выше — за весь период).</div>
-    {% else %}<div class="soc-empty">Нет движения данных за {{ soc.data_movement.period_label }}.</div>{% endif %}
+
+    <!-- Sayfalama -->
+    <div class="soc-pager">
+      <span class="soc-pager-info">
+        Всего: {{ soc.data_movement.total_filtered }} · стр. {{ soc.data_movement.page }} из {{ soc.data_movement.num_pages }}
+      </span>
+      <span class="soc-pager-nav">
+        {% if soc.data_movement.has_prev %}
+          <a href="?{{ soc.data_movement.qs_keep }}&dm_page={{ soc.data_movement.prev_page }}#data-movement">‹ Назад</a>
+        {% else %}<span class="disabled">‹ Назад</span>{% endif %}
+
+        {% if soc.data_movement.page_range %}
+          {% for n in soc.data_movement.page_range %}
+            {% if n == soc.data_movement.page %}
+              <span class="cur">{{ n }}</span>
+            {% else %}
+              <a href="?{{ soc.data_movement.qs_keep }}&dm_page={{ n }}#data-movement">{{ n }}</a>
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+
+        {% if soc.data_movement.has_next %}
+          <a href="?{{ soc.data_movement.qs_keep }}&dm_page={{ soc.data_movement.next_page }}#data-movement">Вперёд ›</a>
+        {% else %}<span class="disabled">Вперёд ›</span>{% endif %}
+      </span>
+    </div>
+    <div class="soc-note">По {{ soc.data_movement.page_size }} на странице · счётчики выше — за весь период «{{ soc.data_movement.period_label }}».</div>
+    {% else %}<div class="soc-empty">Нет движения данных по выбранным фильтрам за {{ soc.data_movement.period_label }}.</div>{% endif %}
   </div>
 
   <!-- 403 yetki ihlalleri -->
