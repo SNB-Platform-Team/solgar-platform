@@ -974,6 +974,7 @@ class PharmacyViewService:
               pharmacy_address: str = "", search: str = "",
               country_in=None, country_not_in=None,
               id_in=None, id_not_in=None,
+              region_in=None,
               page: int = 1) -> dict:
         """
         Return pharmacy rows for a brand matching the filters (empty ignored).
@@ -998,6 +999,14 @@ class PharmacyViewService:
             qs = qs.filter(country__in=list(country_in))
         if country_not_in:
             qs = qs.exclude(country__in=list(country_not_in))
+
+        # Territory-manager KAPSAM kisiti (coklu region). region_in None -> kisit
+        # yok (sinirsiz: is_staff / TM olmayan). region_in=[] (bos liste) ->
+        # HICBIR satir (TM'nin kapsami bos -> veri gostermeme, guvenli taraf).
+        # TM dashboard ile AYNI kural (region__in=scope). Dropdown 'region'
+        # filtresinden ayridir; ikisi birlikte daraltir.
+        if region_in is not None:
+            qs = qs.filter(region__in=list(region_in))
 
         # PK id kisiti (Оборудование filtresi). id_in None -> filtre yok;
         # id_in=[] (bos liste) -> hicbir satir (ekipmanli apteka yok).
@@ -1075,6 +1084,7 @@ class PharmacyViewService:
             pharmacy_activeness, pharmacy_address, search,
             country_in, country_not_in,
             id_in is not None, id_not_in,
+            region_in is not None,   # TM kapsam kisiti de bir filtre (cache'i atla)
         ])
         total = self._paged_count(qs, model, has_filter, brand)
         return self._paginate(qs, page, total)

@@ -455,6 +455,20 @@ def pharmacy_api(request):
     elif _cmode == "except":
         _country_kw["country_not_in"] = _ccountries
 
+    # TERRITORY-MANAGER kapsam kisiti: TM kullanici bu tabloda da YALNIZ kendi
+    # bolgesini (admin panelde girilen allowed_districts/allowed_regions) gorsun
+    # — TM dashboard ile ayni kapsam. _tm_scope_regions:
+    #   None     -> sinirsiz (is_staff): kisit yok.
+    #   set(...) -> yalniz bu region'lar -> region_in.
+    #   set()    -> kapsam yok -> region_in=[] -> hicbir satir (guvenli taraf).
+    # Kisit SERVER tarafinda: API dogrudan cagrilsa da gecerli. is_staff zaten
+    # None aldigi icin yonetici/superuser etkilenmez; sadece gercek TM daralir.
+    _tm_kw = {}
+    if _tm_is_territory_manager(user):
+        _tm_scope = _tm_scope_regions(user)
+        if _tm_scope is not None:
+            _tm_kw["region_in"] = list(_tm_scope)
+
     # POS-class (оборудование class) filtresi — coklu, OR mantigi. Frontend
     # virgulle ayrilmis gonderir (pos_class=Стойка,Корнер). Secilen class'lardan
     # HERHANGI BIRINE sahip ekipmani olan aptekalarin PK id kumesi -> id_in.
@@ -502,7 +516,7 @@ def pharmacy_api(request):
 
     try:
         result = service.query(brand=brand, search=search, page=page,
-                               **_country_kw, **_pos_class_kw, **filters)
+                               **_country_kw, **_tm_kw, **_pos_class_kw, **filters)
     except Exception as exc:
         return Response({"error": f"Ошибка загрузки: {exc}"}, status=500)
 
@@ -681,6 +695,20 @@ def pharmacy_export_api(request):
             name = ""
         filters["marketing_staff"] = name or "\x00__no_medrep_match__"
 
+    # Excel export, tablodaki (pharmacy_api) ile AYNI satir-guvenligini
+    # uygulamali — yoksa TM/ulke-kisitli kullanici 'Скачать' ile tum veriyi
+    # cekebilir. Ulke kisiti (coklu) + TM kapsam (region) kisiti:
+    _cmode, _ccountries = _user_country_filter(user)
+    _sec_kw = {}
+    if _cmode == "only":
+        _sec_kw["country_in"] = _ccountries
+    elif _cmode == "except":
+        _sec_kw["country_not_in"] = _ccountries
+    if _tm_is_territory_manager(user):
+        _tm_scope = _tm_scope_regions(user)
+        if _tm_scope is not None:
+            _sec_kw["region_in"] = list(_tm_scope)
+
     # оборудование girilmis eczanelerin legacy pharmacy_id kumesi (hem 'UPDATED'
     # satir etiketi hem de UPDATED filtresi icin).
     _equip_ids = _equipment_legacy_ids(brand)
@@ -710,7 +738,7 @@ def pharmacy_export_api(request):
         page = 1
         while True:
             result = service.query(brand=brand, search=search, page=page,
-                                   **_extra_kw, **filters)
+                                   **_sec_kw, **_extra_kw, **filters)
             for rec in result["records"]:
                 _rec_pid = getattr(rec, "pharmacy_id", None)
                 _has_equip = bool(_rec_pid) and _rec_pid in _equip_ids
