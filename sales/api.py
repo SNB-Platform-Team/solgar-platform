@@ -2,7 +2,7 @@
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
-from authorization.permissions import HasScreen, HasAnyScreen, IsSuperOrStaff, IsEquipmentDemoUser
+from authorization.permissions import HasScreen, HasAnyScreen, IsSuperOrStaff
 from .views import OneCService
 
 
@@ -2340,20 +2340,17 @@ def me_api(request):
         # kilitler/sinirlar). mode: all/only/except; countries: ilgili liste.
         _cmode, _ccountries = _user_country_filter(request.user)
 
-        # Оборудование (ekipman) DEMO erisimi: frontend butonu/bolumu bu flag'e
-        # gore gosterir. TEK KAYNAK backend (EQUIPMENT_DEMO_EMAILS); email
-        # listesi frontend'de tekrar tutulmasin -> me/ uzerinden ogrenilsin.
-        # IsEquipmentDemoUser ile AYNI mantik (superuser VEYA whitelist email).
-        _can_equipment = False
-        try:
-            from authorization.permissions import EQUIPMENT_DEMO_EMAILS
-            if getattr(request.user, "is_superuser", False):
-                _can_equipment = True
-            else:
-                _em = (getattr(request.user, "email", "") or "").strip().lower()
-                _can_equipment = _em in EQUIPMENT_DEMO_EMAILS
-        except Exception:
-            _can_equipment = False
+        # Оборудование (ekipman) erisimi: frontend butonu/bolumu bu flag'e gore
+        # gosterilir. Artik email whitelist DEGIL, 'Аптек Управление Данными'
+        # (PHARMACY) EKRAN yetkisine baglidir — o ekrani goren herkes ekipmani da
+        # yonetir. Hangi aptek'e islem yapabilecegi ayrica satir-guvenligiyle
+        # (medrep->kendi, TM->bolge) yazma uclarinda zorlanir. Superuser -> True.
+        _can_equipment = bool(getattr(request.user, "is_superuser", False))
+        if not _can_equipment:
+            try:
+                _can_equipment = "PHARMACY" in set(screens or [])
+            except Exception:
+                _can_equipment = False
 
         return Response({
             "authenticated": True,
@@ -4834,6 +4831,84 @@ def _legacy_pharmacy_id(pharmacy_id, brand):
         return None
 
 
+def _user_can_access_pharmacy(user, legacy_pid, brand) -> bool:
+    """Bu kullanici bu aptek'e (legacy_pid) Оборудование yazabilir mi?
+
+    SATIR-GUVENLIGI: Оборудование herkese (PHARMACY ekrani olan) acildiginda,
+    kullanici yalniz GORDUGU aptek'e islem yapabilmeli. Tabloda uygulanan AYNI
+    kurallar burada yazma (ekle/duzenle/sil) icin de zorunlu — UI gizlese bile
+    API dogrudan cagrilabilir. Kurallar:
+      - is_staff / superuser / PHARM_MGR (menecer) -> hepsi (True).
+      - medrep (saf saha) -> yalniz kendi marketing_staff'indaki aptek.
+      - territory_manager -> yalniz kendi region kapsamindaki aptek.
+      - ulke kisiti (coklu) -> aptek'in country'si kullanicinin izinli
+        ulkelerinde olmali.
+    Aptek bulunamazsa guvenli taraf: False. Hata olursa guvenli taraf: False.
+    """
+    if legacy_pid is None:
+        return False
+    # Yonetici / menecer -> tam erisim (tabloyla ayni: _is_row_restricted False).
+    staff = (getattr(user, "is_superuser", False) or getattr(user, "is_staff", False))
+    is_tm = _tm_is_territory_manager(user)
+    restricted = _is_row_restricted(user, "PHARM_MGR")
+    if staff or (not restricted and not is_tm):
+        # staff ya da menecer (PHARM_MGR) -> hepsi. (medrep/TM degilse ve
+        # kisitli degilse de hepsi: zaten genis yetkili.)
+        # NOT: country kisiti staff'a uygulanmaz; menecer icin asagida bakilir.
+        if staff:
+            return True
+
+    # Aptek satirini oku (marketing_staff / region / country).
+    b = (brand or "SOLGAR").upper()
+    is_bounty = ("BOUNTY" in b or b == "BN")
+    data_table = "pharmacy_data_bounty" if is_bounty else "pharmacy_data_solgar"
+    from django.db import connections
+    ms = reg = ctry = ""
+    try:
+        with connections["refdb"].cursor() as cur:
+            cur.execute(
+                f"SELECT marketing_staff, region, country FROM solgar_tst.{data_table} "
+                f"WHERE pharmacy_id = %s AND status = 1 LIMIT 1",
+                [legacy_pid],
+            )
+            r = cur.fetchone()
+            if not r:
+                return False
+            ms = (r[0] or "").strip()
+            reg = (r[1] or "").strip()
+            ctry = (r[2] or "").strip()
+    except Exception:
+        return False
+
+    # Ulke kisiti (herkese uygulanir, staff haric -> staff yukarida dondu).
+    _cmode, _ccountries = _user_country_filter(user)
+    if _cmode == "only" and ctry not in set(_ccountries):
+        return False
+    if _cmode == "except" and ctry in set(_ccountries):
+        return False
+
+    # Territory manager -> aptek region'u kapsamda mi?
+    if is_tm:
+        scope = _tm_scope_regions(user)   # None=sinirsiz, set=kapsam
+        if scope is not None and reg not in scope:
+            return False
+        return True
+
+    # Saf medrep -> aptek'in marketing_staff'i kullanicinin adiyla eslesmeli.
+    if restricted:
+        try:
+            myname = _medrep_name_from_email(getattr(user, "email", "") or "")
+        except Exception:
+            myname = ""
+        if not myname or ms != myname:
+            return False
+        return True
+
+    # Buraya kalan: menecer (PHARM_MGR, is_staff=False) -> ulke kisiti gecti,
+    # satir kisiti yok -> erisebilir.
+    return True
+
+
 def _pharmacy_address_by_legacy(legacy_pid, brand):
     """legacy pharmacy_id -> aptek'in tam adresi (Оборудование tablosunda
     gosterilsin diye). full_address (Yandex geocode) oncelikli; bos ise
@@ -5215,7 +5290,7 @@ def _fetch_corner_rows(pharmacy_id, brand):
 
 
 @api_view(["GET"])
-@permission_classes([IsEquipmentDemoUser])  # Оборудование DEMO: sadece Olga + Caner
+@permission_classes([HasScreen("PHARMACY")])  # Оборудование: PHARMACY ekrani olan herkes (satir-guvenligi yazma uclarinda zorunlu)
 def pharmacy_corner_log_api(request):
     """Bir aptek'in promo kayitlari + status'lari. ?brand=&id=[&promo=&subtype=]
 
@@ -5288,7 +5363,7 @@ _EQUIP_MAX_PHOTOS = 2
 
 
 @api_view(["POST"])
-@permission_classes([IsEquipmentDemoUser])  # Оборудование DEMO: sadece Olga + Caner
+@permission_classes([HasScreen("PHARMACY")])  # Оборудование: PHARMACY ekrani olan herkes (satir-guvenligi yazma uclarinda zorunlu)
 def pharmacy_equipment_save_api(request):
     """
     Yeni ekipman kaydi olustur (multipart). Fotograflar Azure Blob'a yuklenir,
@@ -5377,6 +5452,11 @@ def pharmacy_equipment_save_api(request):
     if legacy_pid is None:
         return Response({"error": "Аптека не найдена."}, status=404)
 
+    # SATIR-GUVENLIGI: kullanici yalniz GORDUGU aptek'e ekipman ekleyebilir
+    # (medrep->kendi, TM->bolge, yonetici->hepsi). API dogrudan cagrilsa da.
+    if not _user_can_access_pharmacy(request.user, legacy_pid, brand_key):
+        return Response({"error": "Нет доступа к этой аптеке."}, status=403)
+
     try:
         eq = PharmacyEquipment.objects.create(
             pharmacy_id=legacy_pid, brand=brand_key,
@@ -5435,7 +5515,7 @@ def pharmacy_equipment_save_api(request):
 
 
 @api_view(["POST"])
-@permission_classes([IsEquipmentDemoUser])  # Оборудование DEMO: sadece Olga + Caner
+@permission_classes([HasScreen("PHARMACY")])  # Оборудование: PHARMACY ekrani olan herkes (satir-guvenligi yazma uclarinda zorunlu)
 def pharmacy_equipment_delete_api(request):
     """
     Yeni ekipman kaydini sil (SADECE bizim tablo; corner_info salt-okunur).
@@ -5454,6 +5534,11 @@ def pharmacy_equipment_delete_api(request):
     except PharmacyEquipment.DoesNotExist:
         return Response({"error": "Запись не найдена."}, status=404)
 
+    # SATIR-GUVENLIGI: kullanici yalniz GORDUGU aptek'in ekipmanini silebilir.
+    if not _user_can_access_pharmacy(request.user, getattr(eq, "pharmacy_id", None),
+                                     getattr(eq, "brand", "") or ""):
+        return Response({"error": "Нет доступа к этой аптеке."}, status=403)
+
     try:
         # Once Blob'daki fotolari sil (best-effort), sonra DB kaydi.
         if _blob.blob_configured():
@@ -5471,7 +5556,7 @@ def pharmacy_equipment_delete_api(request):
 
 
 @api_view(["POST"])
-@permission_classes([IsEquipmentDemoUser])  # Оборудование DEMO: sadece Olga + Caner
+@permission_classes([HasScreen("PHARMACY")])  # Оборудование: PHARMACY ekrani olan herkes (satir-guvenligi yazma uclarinda zorunlu)
 def pharmacy_equipment_update_api(request):
     """
     Var olan ekipman kaydini DUZENLE (multipart). Kullanici yanlis secimi ya da
@@ -5503,6 +5588,11 @@ def pharmacy_equipment_update_api(request):
         eq = PharmacyEquipment.objects.prefetch_related("photos").get(pk=eq_id)
     except PharmacyEquipment.DoesNotExist:
         return Response({"error": "Запись не найдена."}, status=404)
+
+    # SATIR-GUVENLIGI: kullanici yalniz GORDUGU aptek'in ekipmanini duzenleyebilir.
+    if not _user_can_access_pharmacy(request.user, getattr(eq, "pharmacy_id", None),
+                                     getattr(eq, "brand", "") or ""):
+        return Response({"error": "Нет доступа к этой аптеке."}, status=403)
 
     promo = (request.POST.get("promo") or "").strip()
     subtype = (request.POST.get("subtype") or "").strip()
@@ -5633,7 +5723,7 @@ def pharmacy_equipment_update_api(request):
 
 
 @api_view(["GET"])
-@permission_classes([IsEquipmentDemoUser])  # Оборудование DEMO: sadece Olga + Caner
+@permission_classes([HasScreen("PHARMACY")])  # Оборудование: PHARMACY ekrani olan herkes (satir-guvenligi yazma uclarinda zorunlu)
 def pharmacy_equipment_meta_api(request):
     """Оборудование demo metasi — frontend bir cagrida alir:
       - brand: kullanicinin markasi (e-posta alan adindan; @naturesbounty->BOUNTY)
@@ -5675,7 +5765,7 @@ def pharmacy_equipment_meta_api(request):
 
 
 @api_view(["GET"])
-@permission_classes([IsEquipmentDemoUser])  # Оборудование DEMO
+@permission_classes([HasScreen("PHARMACY")])  # Оборудование: PHARMACY ekrani olan herkes
 def pharmacy_equipment_subtypes_api(request):
     """Bir promo'nun ПОДТИП (subtype) + РАЗМЕР (size) listesi, markaya gore.
 
