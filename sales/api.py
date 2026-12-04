@@ -3084,6 +3084,13 @@ def depo_upload_save_api(request):
     except Exception as exc:
         return Response({"error": f"Ошибка записи в базу: {exc}"}, status=500)
 
+    # Basarili -> KALICI yukleme-gecmisi satiri (distributor).
+    _record_upload_history(
+        user=request.user, kind="DISTR",
+        set_name=distributor, country=(getattr(drafts[0], "country", "") or ""),
+        report_dates=[bdate, edate], row_count=len(rows), batch_id=batch_id,
+    )
+
     # Basarili -> taslaklari sil
     DistributorRecord.objects.filter(
         batch_id=batch_id, is_confirmed=False
@@ -3652,6 +3659,33 @@ def _ph_norm(s):
     return " ".join((s or "").strip().upper().split())
 
 
+def _record_upload_history(user, kind, set_name, country, report_dates,
+                           row_count, batch_id=""):
+    """KALICI yukleme-gecmisi satiri yazar (UploadHistory). Her BASARILI
+    onaydan sonra cagrilir. Onizleme tablolari silinse de gecmis burada kalir
+    -> 'Загрузки' paneli tum yuklemeleri gorur.
+
+    kind: 'SALES' | 'STOCK' | 'DISTR'. report_dates: date listesi/kumesi
+    (bos olabilir). HATA upload'u BOZMAMALI: audit kaydi best-effort, try/except
+    ile sarilir ve sessizce gecer (yukleme zaten basariyla yazildi)."""
+    try:
+        from .models import UploadHistory
+        ds = sorted(d for d in (report_dates or []) if d)
+        UploadHistory.objects.create(
+            uploaded_by=user if getattr(user, "is_authenticated", False) else None,
+            kind=kind,
+            set_name=(set_name or "")[:150],
+            country=(country or "")[:45],
+            report_from=ds[0] if ds else None,
+            report_to=ds[-1] if ds else None,
+            row_count=row_count or 0,
+            batch_id=(batch_id or "")[:40],
+        )
+    except Exception:
+        # Audit asla asil islemi bozmaz.
+        pass
+
+
 @api_view(["POST"])
 @permission_classes([HasScreen("SALES_UPLOAD")])
 def pharmacy_upload_save_api(request):
@@ -3848,6 +3882,15 @@ def pharmacy_upload_save_api(request):
     except Exception as exc:
         # Prod'a yazilamadi -> taslaklar DURUR, kullanici tekrar deneyebilir.
         return Response({"error": f"Ошибка записи в базу: {exc}"}, status=500)
+
+    # Basarili -> KALICI yukleme-gecmisi satiri yaz (taslaklar birazdan silinecek,
+    # gecmis orada kalmaz; bu audit satiri kalici). Stok mu satis mi -> kind.
+    _record_upload_history(
+        user=request.user,
+        kind=("STOCK" if _batch_is_stock else "SALES"),
+        set_name=chain_name, country=batch_country,
+        report_dates=report_dates, row_count=len(rows), batch_id=batch_id,
+    )
 
     # Basarili -> taslaklari sil (artik sales_record kalici degil)
     SalesRecord.objects.filter(

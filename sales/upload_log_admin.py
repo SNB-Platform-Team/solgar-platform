@@ -1,169 +1,140 @@
-"""Загрузки — yukleme gecmisi paneli (SOC paneliyle ayni desen).
+"""Загрузки — yukleme gecmisi paneli (KALICI UploadHistory tablosundan).
 
-Her dosya yuklemesi bir batch_id tasir. Bu panel SalesRecord ve
-DistributorRecord'u batch_id'ye gore gruplayarak her yuklemeyi TEK satir
-olarak ozetler: kim, ne zaman, hangi tip, hangi set (zincir/distributor),
-hangi rapor tarihi, hangi ulke, kac satir, onaylanmis mi.
+Her basarili onayda api.py `_record_upload_history` bir UploadHistory satiri
+yazar (eczane satis/stok ve distributor). Onizleme tablolari (SalesRecord/
+DistributorRecord) onay sonrasi SILINDIGI icin gecmis orada tutulamaz; bu
+panel kalici tablodan okudugu icin TUM yuklemeleri eksiksiz gosterir.
 
-Yeni tablo/migration YOK — mevcut kayitlardan canli hesaplanir.
-Batch_id bos olan eski kayitlar 'tek parti' gibi degerlendirilemeyecegi
-icin, batch_id bos olanlar gun+kullanici+zincir'e gore gruplanir (fallback).
+Filtreler: tip (Продажи/Сток/Дистрибьютор), kullanici. Sayfalama DB tarafinda
+(LIMIT/OFFSET) — buyuk gecmiste bile hafif.
 """
 
 from collections import defaultdict
 from datetime import timedelta
 
 from django.contrib import admin
-from django.db.models import Count, Min, Max
 from django.template.response import TemplateResponse
 from django.utils import timezone
 
-from .models import UploadLog, SalesRecord, DistributorRecord
+from .models import UploadLog, UploadHistory
 
 
-# Kac gunluk gecmis gosterilsin (varsayilan pencere).
-UPLOAD_LOOKBACK_DAYS = 60
-# Panelde en fazla kac batch satiri listelensin.
-MAX_ROWS = 300
+PAGE_SIZE = 25     # tabloda sayfa basina satir
+KIND_LABELS = {"SALES": "Продажи", "STOCK": "Сток", "DISTR": "Дистрибьютор"}
 
 
-def _fmt_dates(dates):
-    """Rapor tarihleri kumesini okunur araliga cevirir."""
-    ds = sorted(d for d in dates if d)
-    if not ds:
+def _fmt_range(a, b):
+    """Rapor tarih araligini okunur yap."""
+    if not a and not b:
         return "—"
-    if len(ds) == 1:
-        return ds[0].strftime("%d.%m.%Y")
-    return f"{ds[0].strftime('%d.%m.%Y')} – {ds[-1].strftime('%d.%m.%Y')}"
+    if a and b and a != b:
+        return f"{a:%d.%m.%Y} – {b:%d.%m.%Y}"
+    d = a or b
+    return f"{d:%d.%m.%Y}"
 
 
-def _sales_batches(since):
-    """SalesRecord'u batch_id'ye gore grupla. Eczane + zincir satislari.
-    batch_id bos olanlar (eski/tek-seferlik) gun+kullanici+zincir anahtarina
-    duser, boylece yine makul bir 'yukleme' satiri olusur."""
-    rows = (
-        SalesRecord.objects
-        .filter(created_at__gte=since)
-        .values("batch_id", "chain_name", "country", "uploaded_by",
-                "uploaded_by__username", "is_confirmed")
-        .annotate(
-            n=Count("id"),
-            first_at=Min("created_at"),
-            last_at=Max("created_at"),
-            rd_min=Min("report_date"),
-            rd_max=Max("report_date"),
-        )
+def _upload_context(kind="", user_id="", page=1):
+    """Panel verisi — KALICI UploadHistory'den, filtre + sayfalama DB'de."""
+    now = timezone.now()
+    s24 = now - timedelta(hours=24)
+    s7d = now - timedelta(days=7)
+
+    # KPI'lar — tum gecmis uzerinden (filtreden bagimsiz), hepsi DB count.
+    base = UploadHistory.objects.all()
+    uploads_24 = base.filter(created_at__gte=s24).count()
+    uploads_7d = base.filter(created_at__gte=s7d).count()
+    rows_24 = sum(
+        base.filter(created_at__gte=s24).values_list("row_count", flat=True)
     )
-    out = []
-    for r in rows:
-        bid = r["batch_id"] or ""
-        # Anahtar: batch varsa batch; yoksa gun+kullanici+zincir
-        if bid:
-            key = ("S", bid)
-        else:
-            day = r["first_at"].date() if r["first_at"] else None
-            key = ("S", f"{day}|{r['uploaded_by']}|{r['chain_name']}")
-        out.append({
-            "key": key,
-            "kind": "Продажи",            # eczane/zincir satis
-            "set_name": r["chain_name"] or "—",
-            "country": r["country"] or "—",
-            "user": r["uploaded_by__username"] or "—",
-            "at": r["first_at"],
-            "report": _fmt_dates([r["rd_min"], r["rd_max"]]),
-            "n": r["n"],
-            "confirmed": r["is_confirmed"],
-            "batch_id": bid,
-        })
-    return out
+    total_all = base.count()
 
-
-def _distributor_batches(since):
-    """DistributorRecord'u batch_id'ye gore grupla."""
-    rows = (
-        DistributorRecord.objects
-        .filter(created_at__gte=since)
-        .values("batch_id", "distributor", "country", "uploaded_by",
-                "uploaded_by__username", "is_confirmed")
-        .annotate(
-            n=Count("id"),
-            first_at=Min("created_at"),
-            bd_min=Min("begin_date"),
-            ed_max=Max("end_date"),
-        )
-    )
-    out = []
-    for r in rows:
-        bid = r["batch_id"] or ""
-        if bid:
-            key = ("D", bid)
-        else:
-            day = r["first_at"].date() if r["first_at"] else None
-            key = ("D", f"{day}|{r['uploaded_by']}|{r['distributor']}")
-        out.append({
-            "key": key,
-            "kind": "Дистрибьютор",
-            "set_name": r["distributor"] or "—",
-            "country": r["country"] or "—",
-            "user": r["uploaded_by__username"] or "—",
-            "at": r["first_at"],
-            "report": _fmt_dates([r["bd_min"], r["ed_max"]]),
-            "n": r["n"],
-            "confirmed": r["is_confirmed"],
-            "batch_id": bid,
-        })
-    return out
-
-
-def _all_batches(since):
-    """Iki kaynagi birlestir, en yeni yukleme ustte olacak sekilde sirala."""
-    rows = _sales_batches(since) + _distributor_batches(since)
-    rows.sort(key=lambda x: (x["at"] or timezone.now()), reverse=True)
-    return rows
-
-
-def _upload_context():
-    """Panel verisi (canli)."""
-    since = timezone.now() - timedelta(days=UPLOAD_LOOKBACK_DAYS)
-    s24 = timezone.now() - timedelta(hours=24)
-    s7d = timezone.now() - timedelta(days=7)
-
-    batches = _all_batches(since)
-
-    # KPI'lar
-    uploads_24 = sum(1 for b in batches if b["at"] and b["at"] >= s24)
-    uploads_7d = sum(1 for b in batches if b["at"] and b["at"] >= s7d)
-    pending = sum(1 for b in batches if not b["confirmed"])
-    rows_24 = sum(b["n"] for b in batches if b["at"] and b["at"] >= s24)
-
-    # En aktif yukleyici (7g) — batch sayisina gore
+    # En aktif yukleyici (7g)
     by_user = defaultdict(int)
-    for b in batches:
-        if b["at"] and b["at"] >= s7d:
-            by_user[b["user"]] += 1
+    for uname in (base.filter(created_at__gte=s7d, uploaded_by__isnull=False)
+                  .values_list("uploaded_by__username", flat=True)):
+        by_user[uname] += 1
     top_user = max(by_user.items(), key=lambda kv: kv[1]) if by_user else None
 
-    # Zincir/set bazli 7g ozet (en cok yuklenen setler)
+    # En cok yuklenen setler (7g)
     by_set = defaultdict(int)
-    for b in batches:
-        if b["at"] and b["at"] >= s7d:
-            by_set[b["set_name"]] += 1
+    for sname in base.filter(created_at__gte=s7d).values_list("set_name", flat=True):
+        by_set[sname or "—"] += 1
     top_sets = sorted(by_set.items(), key=lambda kv: kv[1], reverse=True)[:10]
+
+    # --- Tablo (filtre + sayfalama, DB tarafinda) ---
+    qs = base.select_related("uploaded_by")
+    if kind in KIND_LABELS:
+        qs = qs.filter(kind=kind)
+    if user_id:
+        try:
+            qs = qs.filter(uploaded_by_id=int(user_id))
+        except (ValueError, TypeError):
+            user_id = ""
+    qs = qs.order_by("-created_at")
+
+    total_filtered = qs.count()
+    num_pages = max(1, (total_filtered + PAGE_SIZE - 1) // PAGE_SIZE)
+    try:
+        page = int(page)
+    except (ValueError, TypeError):
+        page = 1
+    page = max(1, min(page, num_pages))
+    off = (page - 1) * PAGE_SIZE
+
+    rows = []
+    for h in qs[off:off + PAGE_SIZE]:
+        rows.append({
+            "kind": h.get_kind_display(),
+            "set_name": h.set_name or "—",
+            "country": h.country or "—",
+            "user": getattr(h.uploaded_by, "username", None) or "—",
+            "at": timezone.localtime(h.created_at),
+            "report": _fmt_range(h.report_from, h.report_to),
+            "n": h.row_count,
+            "batch_id": h.batch_id or "",
+        })
+
+    # Dropdown kullanici secenekleri (gecmiste yuklemesi olanlar)
+    user_opts = list(
+        base.filter(uploaded_by__isnull=False)
+        .values_list("uploaded_by_id", "uploaded_by__username")
+        .distinct().order_by("uploaded_by__username")
+    )
+
+    # Sayfalama icin filtreleri koruyan query-string
+    qs_keep = ""
+    if kind:
+        qs_keep += f"&ul_kind={kind}"
+    if user_id:
+        qs_keep += f"&ul_user={user_id}"
 
     return {
         "kpi": {
             "uploads_24": uploads_24,
             "uploads_7d": uploads_7d,
-            "pending": pending,
             "rows_24": rows_24,
+            "total_all": total_all,
             "top_user": top_user[0] if top_user else "—",
             "top_user_n": top_user[1] if top_user else 0,
         },
-        "batches": batches[:MAX_ROWS],
         "top_sets": top_sets,
-        "lookback_days": UPLOAD_LOOKBACK_DAYS,
-        "shown": min(len(batches), MAX_ROWS),
-        "total": len(batches),
+        "rows": rows,
+        # filtre durumu + secenekler
+        "kind": kind,
+        "kind_opts": [{"key": k, "label": v} for k, v in KIND_LABELS.items()],
+        "user_id": str(user_id),
+        "user_opts": [{"id": uid, "name": uname} for uid, uname in user_opts],
+        # sayfalama
+        "page": page,
+        "num_pages": num_pages,
+        "total_filtered": total_filtered,
+        "page_size": PAGE_SIZE,
+        "has_prev": page > 1,
+        "has_next": page < num_pages,
+        "prev_page": page - 1,
+        "next_page": page + 1,
+        "qs_keep": qs_keep,
+        "page_range": list(range(1, num_pages + 1)) if num_pages <= 12 else None,
     }
 
 
@@ -182,9 +153,14 @@ class UploadLogAdmin(admin.ModelAdmin):
         return False
 
     def changelist_view(self, request, extra_context=None):
+        kind = (request.GET.get("ul_kind") or "").strip().upper()
+        if kind not in KIND_LABELS:
+            kind = ""
+        user_id = (request.GET.get("ul_user") or "").strip()
+        page = request.GET.get("ul_page") or 1
         ctx = {
             **self.admin_site.each_context(request),
             "title": "Загрузки — история",
-            "ul": _upload_context(),
+            "ul": _upload_context(kind=kind, user_id=user_id, page=page),
         }
         return TemplateResponse(request, "admin/upload_log.html", ctx)

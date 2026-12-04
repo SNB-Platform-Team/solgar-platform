@@ -30,6 +30,22 @@
   .ul-set { display:flex; flex-wrap:wrap; gap:8px; }
   .ul-chip { border:1px solid rgba(148,163,184,.18); border-radius:14px; padding:4px 12px; font-size:12px; }
   .ul-chip b { color:#2dd4bf; }
+  /* Filtre formu */
+  .ul-form { display:flex; align-items:center; flex-wrap:wrap; gap:16px; margin:0 0 12px; }
+  .ul-form label { font-size:12px; color:#8b97a7; font-weight:600; }
+  .ul-form select { margin-left:6px; font-size:13px; padding:4px 8px; border:1px solid rgba(148,163,184,.3);
+    border-radius:6px; background:rgba(148,163,184,.06); color:inherit; min-width:160px; }
+  .ul-clear { font-size:12px; color:#e3776e; text-decoration:none; }
+  .ul-clear:hover { text-decoration:underline; }
+  /* Sayfalama */
+  .ul-pager { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-top:12px; }
+  .ul-pager-info { font-size:12px; color:#8b97a7; }
+  .ul-pager-nav { display:inline-flex; gap:4px; align-items:center; }
+  .ul-pager-nav a, .ul-pager-nav span { font-size:12px; padding:4px 10px; border-radius:6px;
+    border:1px solid rgba(148,163,184,.25); text-decoration:none; color:inherit; background:rgba(148,163,184,.06); }
+  .ul-pager-nav a:hover { border-color:#2dd4bf; }
+  .ul-pager-nav .cur { background:#2dd4bf; border-color:#2dd4bf; color:#0b1220; font-weight:700; }
+  .ul-pager-nav .disabled { opacity:.4; }
 </style>
 {% endblock %}
 
@@ -50,9 +66,9 @@
       <div class="num">{{ ul.kpi.rows_24 }}</div>
       <div class="lbl">Строк загружено (24ч)</div>
     </div>
-    <div class="ul-card {% if ul.kpi.pending > 0 %}warn{% endif %}">
-      <div class="num">{{ ul.kpi.pending }}</div>
-      <div class="lbl">В просмотре (не сохранены)</div>
+    <div class="ul-card">
+      <div class="num">{{ ul.kpi.total_all }}</div>
+      <div class="lbl">Всего загрузок (всё время)</div>
     </div>
     <div class="ul-card">
       <div class="num sm">{{ ul.kpi.top_user }}</div>
@@ -72,10 +88,34 @@
   </div>
   {% endif %}
 
-  <!-- Yukleme gecmisi: her satir = bir batch -->
+  <!-- Yukleme gecmisi: her satir = bir basarili yukleme -->
   <div class="ul-section">
-    <h2>История загрузок — каждая строка это одна загрузка (партия)</h2>
-    {% if ul.batches %}
+    <h2>История загрузок — каждая строка это одна сохранённая загрузка</h2>
+
+    <!-- Filtreler (Тип + Пользователь), degisince otomatik gonder -->
+    <form method="get" class="ul-form" id="ul-filter-form">
+      <label>Тип:
+        <select name="ul_kind" onchange="document.getElementById('ul-filter-form').submit()">
+          <option value="">Все</option>
+          {% for k in ul.kind_opts %}
+            <option value="{{ k.key }}" {% if k.key == ul.kind %}selected{% endif %}>{{ k.label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Пользователь:
+        <select name="ul_user" onchange="document.getElementById('ul-filter-form').submit()">
+          <option value="">Все</option>
+          {% for u in ul.user_opts %}
+            <option value="{{ u.id }}" {% if ul.user_id == u.id|stringformat:"s" %}selected{% endif %}>{{ u.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% if ul.kind or ul.user_id %}
+        <a class="ul-clear" href="?">Сбросить</a>
+      {% endif %}
+    </form>
+
+    {% if ul.rows %}
     <table class="ul-table">
       <thead><tr>
         <th>Пользователь</th>
@@ -85,10 +125,9 @@
         <th>Отчётный период</th>
         <th>Страна</th>
         <th>Строк</th>
-        <th>Статус</th>
       </tr></thead>
       <tbody>
-        {% for b in ul.batches %}
+        {% for b in ul.rows %}
         <tr>
           <td>{{ b.user }}</td>
           <td>{{ b.at|date:"d.m.Y H:i" }}</td>
@@ -97,24 +136,36 @@
           <td>{{ b.report }}</td>
           <td>{{ b.country }}</td>
           <td>{{ b.n }}</td>
-          <td>
-            {% if b.confirmed %}
-              <span class="ul-badge ok">Сохранено</span>
-            {% else %}
-              <span class="ul-badge pend">Просмотр</span>
-            {% endif %}
-          </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
+
+    <!-- Sayfalama -->
+    <div class="ul-pager">
+      <span class="ul-pager-info">Всего: {{ ul.total_filtered }} · стр. {{ ul.page }} из {{ ul.num_pages }}</span>
+      <span class="ul-pager-nav">
+        {% if ul.has_prev %}
+          <a href="?ul_page={{ ul.prev_page }}{{ ul.qs_keep }}">‹ Назад</a>
+        {% else %}<span class="disabled">‹ Назад</span>{% endif %}
+        {% if ul.page_range %}
+          {% for n in ul.page_range %}
+            {% if n == ul.page %}<span class="cur">{{ n }}</span>
+            {% else %}<a href="?ul_page={{ n }}{{ ul.qs_keep }}">{{ n }}</a>{% endif %}
+          {% endfor %}
+        {% endif %}
+        {% if ul.has_next %}
+          <a href="?ul_page={{ ul.next_page }}{{ ul.qs_keep }}">Вперёд ›</a>
+        {% else %}<span class="disabled">Вперёд ›</span>{% endif %}
+      </span>
+    </div>
     <div class="ul-note">
-      Показано {{ ul.shown }} из {{ ul.total }} загрузок за последние
-      {{ ul.lookback_days }} дней. Данные рассчитываются вживую из загруженных
-      записей (SalesRecord + DistributorRecord); отдельная таблица не ведётся.
+      По {{ ul.page_size }} на странице. Каждая загрузка записывается при
+      сохранении (постоянный журнал), поэтому показаны все загрузки, а не только
+      черновики в просмотре.
     </div>
     {% else %}
-    <div class="ul-empty">Нет загрузок за последние {{ ul.lookback_days }} дней.</div>
+    <div class="ul-empty">Нет загрузок по выбранным фильтрам.</div>
     {% endif %}
   </div>
 

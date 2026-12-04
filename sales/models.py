@@ -234,14 +234,54 @@ class SalesRecord(models.Model):
         return f"{self.product_name} - {self.count} ({self.get_brand_display()})"
 
 
-class UploadLog(SalesRecord):
-    """Yukleme gecmisi paneli — admin menusunde gorunmesi icin PROXY model.
-    Kendi DB tablosu YOKTUR (SalesRecord'un proxy'si). Changelist yerine
-    ozel bir 'Загрузки' dashboard'u gosterir: her dosya yuklemesi (batch_id)
-    tek satir olarak KIM / NE ZAMAN / hangi SET (zincir/distributor) / hangi
-    RAPOR TARIHI / ulke / satir sayisi seklinde ozetlenir. Veri SalesRecord +
-    DistributorRecord'tan CANLI okunur (yeni tablo/migration yok).
-    Bkz. sales/upload_log_admin.py."""
+class UploadHistory(models.Model):
+    """KALICI yukleme gecmisi. Her BASARILI onayda (eczane satis/stok ve
+    distributor) BIR satir yazilir. Onizleme tablolari (SalesRecord/
+    DistributorRecord) onay sonrasi SILINDIGI icin gecmis orada tutulamaz;
+    bu tablo silinmez -> panel tum yuklemeleri eksiksiz gosterir.
+
+    Not: 'satir sayisi' legacy tabloya yazilan kayit adedidir. Bu tablo
+    yalniz AUDIT amaclidir; asil veri legacy sales_pharmacy/stock_sales'te."""
+
+    KIND_CHOICES = [
+        ("SALES", "Продажи"),         # eczane satis
+        ("STOCK", "Сток"),            # eczane stok
+        ("DISTR", "Дистрибьютор"),    # distributor
+    ]
+
+    kind = models.CharField("Тип", max_length=6, choices=KIND_CHOICES, db_index=True)
+    set_name = models.CharField("Сеть/Дистрибьютор", max_length=150, blank=True)
+    country = models.CharField("Страна", max_length=45, blank=True)
+    report_from = models.DateField("Отчёт с", null=True, blank=True)
+    report_to = models.DateField("Отчёт по", null=True, blank=True)
+    row_count = models.PositiveIntegerField("Строк записано", default=0)
+    batch_id = models.CharField("Batch ID", max_length=40, blank=True, db_index=True)
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name="upload_history",
+        verbose_name="Пользователь",
+    )
+    created_at = models.DateTimeField("Время", auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Запись загрузки"
+        verbose_name_plural = "Загрузки (история)"
+        indexes = [
+            models.Index(fields=["-created_at"], name="sales_uploa_created_e5e261_idx"),
+            models.Index(fields=["kind", "-created_at"], name="sales_uploa_kind_f8890c_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} · {self.set_name} · {self.created_at:%d.%m.%Y %H:%M}"
+
+
+class UploadLog(UploadHistory):
+    """Admin menusunde 'Загрузки (история)' dashboard'u icin PROXY.
+    Kendi tablosu YOK; UploadHistory'yi gosterir. Changelist yerine ozel
+    panel acilir (bkz. sales/upload_log_admin.py)."""
 
     class Meta:
         proxy = True
