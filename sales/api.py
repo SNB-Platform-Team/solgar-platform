@@ -3464,8 +3464,19 @@ def pharmacy_upload_preview_api(request):
             # toplami bozuyordu. Artik negatif de pozitif sayilir. (Yalniz bu
             # upload-preview'de, count+remaining icin; amount _dec ile ayri ve
             # dokunulmuyor.)
+            #
+            # YUVARLAMA: kesirli miktarlar (ornek FARMLEND stok 'ТМЗ УП': 0.99,
+            # 0.6 gibi yarim-paket degerleri) EN YAKIN tam sayiya yuvarlanir
+            # (Olga karari: 0.9 -> 1). Eskiden '.'tan bolup tam-sayi kismini
+            # aliyordu (truncate: 0.9 -> 0), bu da stok toplamini dusuruyordu.
+            # 0.5 tam ortada -> yukari (0.5 -> 1); Python round() banker's
+            # rounding yaptigi icin floor(x+0.5) ile acik yukari-yuvarlama.
+            import math as _math
             try:
-                return abs(int(str(v).split(".")[0].replace(" ", ""))) if v else 0
+                if not v:
+                    return 0
+                f = abs(float(str(v).replace(" ", "").replace(",", ".")))
+                return int(_math.floor(f + 0.5))
             except (ValueError, TypeError):
                 return 0
 
