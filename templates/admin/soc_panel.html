@@ -3,71 +3,110 @@
 
 {% block extrahead %}{{ block.super }}
 <style>
+  /* SOC paneli renk degiskenleri. Varsayilan = ACIK tema. Koyu tema override'i
+     en altta (prefers-color-scheme + Unfold .dark). Boylece renkler TEK yerden
+     yonetilir; kartlar artik koyu temada beyaz patlamaz. */
+  :root {
+    --soc-card-bg:   #fafbfc;   /* kart arka plani (hafif gri, beyaz degil) */
+    --soc-card-bd:   #e2e5e9;   /* kart kenari */
+    --soc-text:      #1f2937;   /* ana sayi/metin */
+    --soc-muted:     #6b7280;   /* etiket/ikincil */
+    --soc-faint:     #9aa1ab;   /* en silik (not) */
+    --soc-hairline:  #eceef1;   /* tablo satir cizgisi */
+    --soc-section-bg:#ffffff;   /* bolum zemini (tablo arkasi) */
+    --soc-input-bg:  #ffffff;   /* dropdown zemini */
+  }
   .soc-wrap { max-width: 1200px; }
   .soc-cards { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
   .soc-card {
-    flex: 1 1 150px; min-width: 150px; border: 1px solid var(--hairline-color, #e0e0e0);
-    border-radius: 8px; padding: 14px 16px; background: var(--body-bg, #fff);
+    flex: 1 1 150px; min-width: 150px; border: 1px solid var(--soc-card-bd);
+    border-radius: 8px; padding: 14px 16px; background: var(--soc-card-bg);
   }
-  .soc-card .num { font-size: 26px; font-weight: 700; line-height: 1.1; }
-  .soc-card .lbl { font-size: 12px; color: #666; margin-top: 4px; }
-  .soc-card.warn  { border-color: #f0ad4e; }
-  .soc-card.warn  .num { color: #c77c11; }
-  .soc-card.crit  { border-color: #d9534f; background: #fdf3f3; }
-  .soc-card.crit  .num { color: #c9302c; }
+  .soc-card .num { font-size: 26px; font-weight: 700; line-height: 1.1; color: var(--soc-text); }
+  .soc-card .lbl { font-size: 12px; color: var(--soc-muted); margin-top: 4px; }
+  .soc-card.warn  { border-color: #e0a44a; }
+  .soc-card.warn  .num { color: #e0a44a; }
+  .soc-card.crit  { border-color: #d9534f; background: rgba(217,83,79,.10); }
+  .soc-card.crit  .num { color: #e9726e; }
   .soc-alert {
-    border: 1px solid #d9534f; background: #fdeaea; color: #a94442;
+    border: 1px solid #d9534f; background: rgba(217,83,79,.12); color: #e4817e;
     border-radius: 8px; padding: 12px 16px; margin: 8px 0; font-weight: 600;
   }
   .soc-section { margin: 26px 0; }
-  .soc-section h2 { font-size: 15px; margin: 0 0 10px; border-bottom: 1px solid #eee; padding-bottom: 6px; }
-  .soc-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  .soc-table th, .soc-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #f0f0f0; }
-  .soc-table th { color: #666; font-weight: 600; }
-  .soc-empty { color: #999; font-style: italic; padding: 8px 0; }
+  .soc-section h2 { font-size: 15px; margin: 0 0 10px; border-bottom: 1px solid var(--soc-hairline); padding-bottom: 6px; color: var(--soc-text); }
+  .soc-table { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--soc-text); }
+  .soc-table th, .soc-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--soc-hairline); }
+  .soc-table th { color: var(--soc-muted); font-weight: 600; }
+  .soc-empty { color: var(--soc-faint); font-style: italic; padding: 8px 0; }
   .soc-charts { display: flex; flex-wrap: wrap; gap: 20px; }
-  .soc-chart-box { flex: 1 1 420px; min-width: 320px; border: 1px solid #eee; border-radius: 8px; padding: 12px; }
-  .soc-chart-box h3 { font-size: 13px; margin: 0 0 8px; color: #555; }
+  .soc-chart-box { flex: 1 1 420px; min-width: 320px; border: 1px solid var(--soc-card-bd); border-radius: 8px; padding: 12px; background: var(--soc-card-bg); }
+  .soc-chart-box h3 { font-size: 13px; margin: 0 0 8px; color: var(--soc-muted); }
   .soc-mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
-  .soc-note { color:#888; font-size:12px; margin-top:4px; }
+  .soc-note { color:var(--soc-faint); font-size:12px; margin-top:4px; }
   .soc-badge { display:inline-block; padding:2px 8px; border-radius:10px;
     font-size:11px; font-weight:700; color:#fff; }
   .soc-badge.high { background:#c9302c; }
   .soc-badge.med  { background:#c77c11; }
   .soc-badge.low  { background:#6c8ebf; }
-  .soc-score { font-weight:700; }
-  .soc-bd { color:#777; font-size:12px; }
+  .soc-score { font-weight:700; color:var(--soc-text); }
+  .soc-bd { color:var(--soc-muted); font-size:12px; }
   /* Veri-hareketi periyot filtresi */
   .soc-filter { display:inline-flex; gap:6px; margin-left:12px; vertical-align:middle; }
   .soc-filter a { font-size:12px; font-weight:600; padding:3px 12px; border-radius:14px;
-    border:1px solid #d6d6d6; color:#555; text-decoration:none; background:#fafafa; }
-  .soc-filter a:hover { border-color:#b5b5b5; }
+    border:1px solid var(--soc-card-bd); color:var(--soc-muted); text-decoration:none; background:var(--soc-card-bg); }
+  .soc-filter a:hover { border-color:#8aa399; }
   .soc-filter a.active { background:#2d6a4f; border-color:#2d6a4f; color:#fff; }
   .soc-mini { display:flex; flex-wrap:wrap; gap:10px; margin:4px 0 14px; }
-  .soc-mini .m { flex:1 1 120px; border:1px solid #eee; border-radius:8px; padding:10px 12px; background:#fcfcfc; }
-  .soc-mini .m .n { font-size:20px; font-weight:700; line-height:1.1; }
-  .soc-mini .m .l { font-size:11px; color:#777; margin-top:3px; }
-  .soc-mini .m.up  .n { color:#2d6a4f; }
-  .soc-mini .m.del .n { color:#c9302c; }
-  .soc-mini .m.exp .n { color:#8250df; }
+  .soc-mini .m { flex:1 1 120px; border:1px solid var(--soc-card-bd); border-radius:8px; padding:10px 12px; background:var(--soc-card-bg); }
+  .soc-mini .m .n { font-size:20px; font-weight:700; line-height:1.1; color:var(--soc-text); }
+  .soc-mini .m .l { font-size:11px; color:var(--soc-muted); margin-top:3px; }
+  .soc-mini .m.up  .n { color:#3e9e73; }
+  .soc-mini .m.del .n { color:#e9726e; }
+  .soc-mini .m.exp .n { color:#a078e8; }
   .soc-h2row { display:flex; align-items:center; flex-wrap:wrap; }
   /* Dropdown filtre formu */
   .soc-dmform { display:flex; align-items:center; flex-wrap:wrap; gap:16px; margin:0 0 12px; }
-  .soc-dmform label { font-size:12px; color:#555; font-weight:600; }
-  .soc-dmform select { margin-left:6px; font-size:13px; padding:4px 8px; border:1px solid #cfcfcf;
-    border-radius:6px; background:#fff; min-width:150px; }
-  .soc-clear { font-size:12px; color:#c9302c; text-decoration:none; }
+  .soc-dmform label { font-size:12px; color:var(--soc-muted); font-weight:600; }
+  .soc-dmform select { margin-left:6px; font-size:13px; padding:4px 8px; border:1px solid var(--soc-card-bd);
+    border-radius:6px; background:var(--soc-input-bg); color:var(--soc-text); min-width:150px; }
+  .soc-clear { font-size:12px; color:#e9726e; text-decoration:none; }
   .soc-clear:hover { text-decoration:underline; }
   /* Sayfalama */
   .soc-pager { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
     gap:10px; margin-top:12px; }
-  .soc-pager-info { font-size:12px; color:#777; }
+  .soc-pager-info { font-size:12px; color:var(--soc-muted); }
   .soc-pager-nav { display:inline-flex; gap:4px; align-items:center; }
   .soc-pager-nav a, .soc-pager-nav span { font-size:12px; padding:4px 10px; border-radius:6px;
-    border:1px solid #d6d6d6; text-decoration:none; color:#444; background:#fafafa; }
-  .soc-pager-nav a:hover { border-color:#b5b5b5; }
+    border:1px solid var(--soc-card-bd); text-decoration:none; color:var(--soc-text); background:var(--soc-card-bg); }
+  .soc-pager-nav a:hover { border-color:#8aa399; }
   .soc-pager-nav .cur { background:#2d6a4f; border-color:#2d6a4f; color:#fff; font-weight:700; }
-  .soc-pager-nav .disabled { color:#bbb; background:#f5f5f5; }
+  .soc-pager-nav .disabled { color:var(--soc-faint); background:transparent; }
+
+  /* ===== KOYU TEMA ===== Admin koyu modda renkler otomatik koyulasir.
+     Hem sistem tercihi (prefers-color-scheme) hem Unfold'un .dark sinifi
+     kapsanir. Beyaz kart yerine koyu-gri yumusak zemin -> goz yormaz. */
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --soc-card-bg:   #1e2733;
+      --soc-card-bd:   #313c4a;
+      --soc-text:      #e6e9ee;
+      --soc-muted:     #9aa6b4;
+      --soc-faint:     #6b7685;
+      --soc-hairline:  #2a333f;
+      --soc-section-bg:#161c24;
+      --soc-input-bg:  #1e2733;
+    }
+  }
+  html.dark, .dark {
+    --soc-card-bg:   #1e2733;
+    --soc-card-bd:   #313c4a;
+    --soc-text:      #e6e9ee;
+    --soc-muted:     #9aa6b4;
+    --soc-faint:     #6b7685;
+    --soc-hairline:  #2a333f;
+    --soc-section-bg:#161c24;
+    --soc-input-bg:  #1e2733;
+  }
 </style>
 {% endblock %}
 
@@ -79,8 +118,8 @@
       <div class="soc-alert">⚠ {{ a }}</div>
     {% endfor %}
   {% else %}
-    <div class="soc-card" style="border-color:#5cb85c;background:#f3fbf3;">
-      <div class="num" style="color:#3c763d;">✓</div>
+    <div class="soc-card" style="border-color:#5cb85c;background:rgba(92,184,92,.12);">
+      <div class="num" style="color:#5cb85c;">✓</div>
       <div class="lbl">Критических событий за последние 24ч не обнаружено.</div>
     </div>
   {% endif %}
