@@ -299,8 +299,51 @@ def _recent_data_moves(since, limit=40):
     return out
 
 
-def _soc_context():
-    """Paneldeki tum verileri hesapla (CANLI)."""
+# --- Veri hareketi periyot filtresi (24s / 7g / 30g) ---
+# SOC panelindeki "Движение данных" bolumu artik secilebilir pencere kullanir.
+# Giris/brute-force kartlari GERCEK-ZAMANLI guvenlik sinyali oldugu icin 24s
+# sabit kalir; yalniz veri-hareketi bolumu bu filtreye uyar (?dm_period=).
+DM_PERIODS = {
+    "24h": {"label": "24 часа", "hours": 24, "days": None},
+    "7d":  {"label": "7 дней",  "hours": None, "days": 7},
+    "30d": {"label": "30 дней", "hours": None, "days": 30},
+}
+DM_PERIOD_DEFAULT = "24h"
+
+
+def _data_movement(period_key):
+    """Secili pencere icin veri-hareketi ozeti: загрузки/удаления/экспорт/
+    создания sayilari + detay tablosu. period_key DM_PERIODS anahtari."""
+    pk = period_key if period_key in DM_PERIODS else DM_PERIOD_DEFAULT
+    spec = DM_PERIODS[pk]
+    since = _since(hours=spec["hours"], days=spec["days"])
+
+    base = ActivityLog.objects.filter(timestamp__gte=since)
+    uploads = base.filter(action_type="UPLOAD").count()
+    deletes = base.filter(action_type="DELETE").count()
+    creates = base.filter(action_type="CREATE").count()
+    # export: action_type REPORT/VIEW olabilir ama path'te /export/ var -> ayri say.
+    exports = base.filter(path__contains="/export/").count()
+
+    # Pencere buyudukce tabloyu biraz daha uzun goster (30g'de daha cok satir).
+    tbl_limit = 40 if pk == "24h" else (80 if pk == "7d" else 150)
+
+    return {
+        "period": pk,
+        "period_label": spec["label"],
+        "periods": [{"key": k, "label": v["label"]} for k, v in DM_PERIODS.items()],
+        "uploads": uploads,
+        "deletes": deletes,
+        "creates": creates,
+        "exports": exports,
+        "total": uploads + deletes + creates + exports,
+        "rows": _recent_data_moves(since, limit=tbl_limit),
+    }
+
+
+def _soc_context(dm_period=DM_PERIOD_DEFAULT):
+    """Paneldeki tum verileri hesapla (CANLI). dm_period: veri-hareketi
+    bolumunun zaman penceresi (24h/7d/30d); diger kartlar 24s sabit."""
     s24 = _since(hours=24)
     s7d = _since(days=7)
 
@@ -385,7 +428,7 @@ def _soc_context():
         "new_ip_logins": new_ips[:20],
         "off_hours_logins": off_hours[:20],
         "recent_failed": recent_failed,
-        "recent_data_moves": _recent_data_moves(s24),
+        "data_movement": _data_movement(dm_period),
         "access_violations": access_violations,
         "server_errors": server_errors,
         "top_error_paths": top_error_paths,
@@ -414,10 +457,14 @@ class SocPanelAdmin(admin.ModelAdmin):
 
     def changelist_view(self, request, extra_context=None):
         import json as _json
+        # Veri-hareketi bolumu icin secili periyot (?dm_period=24h/7d/30d).
+        dm_period = (request.GET.get("dm_period") or DM_PERIOD_DEFAULT).strip()
+        if dm_period not in DM_PERIODS:
+            dm_period = DM_PERIOD_DEFAULT
         ctx = {
             **self.admin_site.each_context(request),
             "title": "SOC Панель — безопасность",
-            "soc": _soc_context(),
+            "soc": _soc_context(dm_period=dm_period),
         }
         soc = ctx["soc"]
         # Chart.js verilerini JSON olarak template'e gec.

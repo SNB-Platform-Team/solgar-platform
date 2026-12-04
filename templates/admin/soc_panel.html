@@ -37,6 +37,20 @@
   .soc-badge.low  { background:#6c8ebf; }
   .soc-score { font-weight:700; }
   .soc-bd { color:#777; font-size:12px; }
+  /* Veri-hareketi periyot filtresi */
+  .soc-filter { display:inline-flex; gap:6px; margin-left:12px; vertical-align:middle; }
+  .soc-filter a { font-size:12px; font-weight:600; padding:3px 12px; border-radius:14px;
+    border:1px solid #d6d6d6; color:#555; text-decoration:none; background:#fafafa; }
+  .soc-filter a:hover { border-color:#b5b5b5; }
+  .soc-filter a.active { background:#2d6a4f; border-color:#2d6a4f; color:#fff; }
+  .soc-mini { display:flex; flex-wrap:wrap; gap:10px; margin:4px 0 14px; }
+  .soc-mini .m { flex:1 1 120px; border:1px solid #eee; border-radius:8px; padding:10px 12px; background:#fcfcfc; }
+  .soc-mini .m .n { font-size:20px; font-weight:700; line-height:1.1; }
+  .soc-mini .m .l { font-size:11px; color:#777; margin-top:3px; }
+  .soc-mini .m.up  .n { color:#2d6a4f; }
+  .soc-mini .m.del .n { color:#c9302c; }
+  .soc-mini .m.exp .n { color:#8250df; }
+  .soc-h2row { display:flex; align-items:center; flex-wrap:wrap; }
 </style>
 {% endblock %}
 
@@ -215,14 +229,33 @@
     {% else %}<div class="soc-empty">Нет неудачных входов.</div>{% endif %}
   </div>
 
-  <!-- Veri hareketi -->
+  <!-- Veri hareketi (periyot filtreli) -->
   <div class="soc-section">
-    <h2>Движение данных (24ч) — загрузки / удаления / экспорт</h2>
-    {% if soc.recent_data_moves %}
+    <div class="soc-h2row">
+      <h2 style="border:0;margin:0;padding:0;">Движение данных — загрузки / удаления / экспорт</h2>
+      <span class="soc-filter">
+        {% for p in soc.data_movement.periods %}
+          <a href="?dm_period={{ p.key }}#data-movement"
+             class="{% if p.key == soc.data_movement.period %}active{% endif %}">{{ p.label }}</a>
+        {% endfor %}
+      </span>
+    </div>
+    <div id="data-movement" style="border-bottom:1px solid #eee;margin:8px 0 12px;"></div>
+
+    <!-- Secili pencere ozet sayilari -->
+    <div class="soc-mini">
+      <div class="m up"><div class="n">{{ soc.data_movement.uploads }}</div><div class="l">Загрузок</div></div>
+      <div class="m del"><div class="n">{{ soc.data_movement.deletes }}</div><div class="l">Удалений</div></div>
+      <div class="m exp"><div class="n">{{ soc.data_movement.exports }}</div><div class="l">Экспортов</div></div>
+      <div class="m"><div class="n">{{ soc.data_movement.creates }}</div><div class="l">Создано записей</div></div>
+      <div class="m"><div class="n">{{ soc.data_movement.total }}</div><div class="l">Всего за {{ soc.data_movement.period_label }}</div></div>
+    </div>
+
+    {% if soc.data_movement.rows %}
     <table class="soc-table">
       <thead><tr><th>Пользователь</th><th>Действие</th><th>Экран</th><th>IP</th><th>Время</th></tr></thead>
       <tbody>
-        {% for m in soc.recent_data_moves %}
+        {% for m in soc.data_movement.rows %}
         <tr>
           <td>{{ m.user }}</td>
           <td>{{ m.action }}</td>
@@ -233,7 +266,9 @@
         {% endfor %}
       </tbody>
     </table>
-    {% else %}<div class="soc-empty">Нет движения данных за 24ч.</div>{% endif %}
+    <div class="soc-note">Показаны последние события за {{ soc.data_movement.period_label }}
+      (таблица ограничена; счётчики выше — за весь период).</div>
+    {% else %}<div class="soc-empty">Нет движения данных за {{ soc.data_movement.period_label }}.</div>{% endif %}
   </div>
 
   <!-- 403 yetki ihlalleri -->
