@@ -1,1 +1,0 @@
-import{t as e}from"./authenticated-layout-D_rGL1iQ.js";var t=e;export{t as component};

@@ -1,1 +1,0 @@
-import{v as e}from"./index-BfdLLaS0.js";var t=e;export{t as component};
