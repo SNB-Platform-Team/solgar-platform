@@ -1,0 +1,1 @@
+import{v as e}from"./index-D0i7DOTA.js";var t=e;export{t as component};
