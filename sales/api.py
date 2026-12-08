@@ -3961,8 +3961,14 @@ def pharmacy_sheet_names_api(request):
 
 
 #counrty e gore aliyoruz
+# Zincir (aptek seti) listesi HEM yukleme (SALES_UPLOAD) HEM raporlama
+# (CHAIN_REPORT) sayfasinda kullaniliyor: 'Аптечная сеть' dropdown'u ikisinde
+# de bu ucu cagiriyor. Eskiden yalniz SALES_UPLOAD isteniyordu, bu yuzden
+# CHAIN_REPORT yetkili (ornek territory_manager) kullanicilar /chain-report
+# sayfasini acinca dropdown 403 aliyor, liste bos kaliyordu. Zincir AD listesi
+# hassas veri degil; iki ekrandan birine sahip olan gorebilir.
 @api_view(["GET"])
-@permission_classes([HasScreen("SALES_UPLOAD")])
+@permission_classes([HasAnyScreen("SALES_UPLOAD", "CHAIN_REPORT")])
 def pharmacy_chains_api(request):
     from .pharmacy_country_chains import country_chains_for
 
