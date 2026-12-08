@@ -421,13 +421,21 @@ def pharmacy_api(request):
         "marketing_staff", "pharmacy_activeness", "pharmacy_address",
     ]
     filters = {k: (request.GET.get(k) or "").strip() for k in fkeys}
-    # PROMO='UPDATED' filtresi OZELDIR: 'UPDATED' gercek bir promo degeri degil,
-    # оборудование girilmis eczaneleri gosteren turetilmis bir isarettir. Bu
-    # secilince normal promo (db degeri) filtresi UYGULANMAZ; bunun yerine
-    # asagida id_in = (ekipmani olan eczanelerin PK'si) olarak filtrelenir.
-    _promo_updated = filters.get("promo", "") == PROMO_UPDATED_LABEL
-    if _promo_updated:
-        filters["promo"] = ""   # db promo filtresini devre disi birak
+
+    # PROMO COKLU secim: ?promo=Баннер&promo=Стойка (getlist) VEYA tek '?promo='
+    # (geri uyum). Secilenler VEYA mantigiyla filtrelenir (herhangi birine uyan).
+    # 'UPDATED' OZELDIR: gercek bir promo degeri degil, оборудование girilmis +
+    # eski PROMO'su dolu eczaneleri gosteren turetilmis isaret. Coklu secimde
+    # UPDATED diger degerlerle birlikte secilebilir -> normal degerler promo_in,
+    # UPDATED ise ekipmanli eczane PK kumesi (promo_or_ids) olarak OR'lanir.
+    _promo_raw = [p.strip() for p in request.GET.getlist("promo") if p.strip()]
+    if not _promo_raw and filters.get("promo"):
+        _promo_raw = [filters["promo"]]
+    _promo_updated = PROMO_UPDATED_LABEL in _promo_raw
+    _promo_normal = [p for p in _promo_raw if p != PROMO_UPDATED_LABEL]
+    # Tekli 'promo' db-filtresini devre disi birak; artik promo_in/promo_or_ids
+    # uzerinden yurutuluyor (asagida service'e gecilir).
+    filters["promo"] = ""
 
     # Satir-seviyesi guvenlik: SADECE saf saha temsilcisi (medrep) kendi
     # aptekalarini gorur. Yonetici/menecer — "Аптеки Обзор" (PHARM_MGR) ekrani
@@ -486,13 +494,17 @@ def pharmacy_api(request):
                 _pk_ids = set()
             _pos_class_kw["id_in"] = list(_pk_ids)
 
-    # PROMO='UPDATED' filtresi: оборудование girilmis VE eski PROMO'su DOLU olan
-    # eczanelerin PK id'leri (satir gosterimiyle ayni kural: bos PROMO UPDATED
-    # sayilmaz). legacy pharmacy_id -> pharmacy_data_* PK (secili brand, status=1,
-    # promo bos/NULL degil).
+    # PROMO coklu secim -> service kw. Normal degerler promo_in; 'UPDATED'
+    # secildiyse ekipmani olan + eski PROMO'su DOLU eczanelerin PK kumesi
+    # promo_or_ids olarak (satir gosterimiyle ayni kural: bos PROMO UPDATED
+    # sayilmaz). Service bunlari VEYA'lar: promo IN (secilenler) OR id IN (UPDATED).
+    _promo_kw = {}
+    if _promo_normal:
+        _promo_kw["promo_in"] = _promo_normal
     if _promo_updated:
         from .repositories import PharmacyRepository
         _upd_legacy = _equipment_legacy_ids(brand)
+        _upd_pk = set()
         if _upd_legacy:
             try:
                 _model = PharmacyRepository()._model_for(brand)
@@ -504,19 +516,12 @@ def pharmacy_api(request):
                 )
             except Exception:
                 _upd_pk = set()
-        else:
-            _upd_pk = set()
-        # POS-class filtresi de id_in kullaniyorsa IKISININ KESISIMI (iki kosul
-        # birden). Yoksa dogrudan UPDATED kumesi. Bos kume -> hicbir satir.
-        if "id_in" in _pos_class_kw:
-            _pos_class_kw["id_in"] = list(
-                set(_pos_class_kw["id_in"]) & _upd_pk)
-        else:
-            _pos_class_kw["id_in"] = list(_upd_pk) if _upd_pk else [-1]
+        _promo_kw["promo_or_ids"] = list(_upd_pk)   # bos kume -> UPDATED eslesmez
 
     try:
         result = service.query(brand=brand, search=search, page=page,
-                               **_country_kw, **_tm_kw, **_pos_class_kw, **filters)
+                               **_country_kw, **_tm_kw, **_pos_class_kw,
+                               **_promo_kw, **filters)
     except Exception as exc:
         return Response({"error": f"Ошибка загрузки: {exc}"}, status=500)
 
@@ -680,11 +685,14 @@ def pharmacy_export_api(request):
         "marketing_staff", "pharmacy_activeness", "pharmacy_address",
     ]
     filters = {k: (request.GET.get(k) or "").strip() for k in fkeys}
-    # PROMO='UPDATED' filtresi (pharmacy_api ile ayni mantik): turetilmis isaret,
-    # db promo filtresi uygulanmaz; оборудование girilmis eczanelere gore id_in.
-    _promo_updated = filters.get("promo", "") == PROMO_UPDATED_LABEL
-    if _promo_updated:
-        filters["promo"] = ""
+    # PROMO coklu secim (pharmacy_api ile AYNI mantik): ?promo=... getlist,
+    # VEYA'li filtre; 'UPDATED' promo_or_ids, normal degerler promo_in.
+    _promo_raw = [p.strip() for p in request.GET.getlist("promo") if p.strip()]
+    if not _promo_raw and filters.get("promo"):
+        _promo_raw = [filters["promo"]]
+    _promo_updated = PROMO_UPDATED_LABEL in _promo_raw
+    _promo_normal = [p for p in _promo_raw if p != PROMO_UPDATED_LABEL]
+    filters["promo"] = ""
 
     user = getattr(request, "user", None)
     if _is_row_restricted(user, "PHARM_MGR"):
@@ -714,8 +722,11 @@ def pharmacy_export_api(request):
     _equip_ids = _equipment_legacy_ids(brand)
 
     _extra_kw = {}
+    if _promo_normal:
+        _extra_kw["promo_in"] = _promo_normal
     if _promo_updated:
         from .repositories import PharmacyRepository
+        _upd_pk = set()
         if _equip_ids:
             try:
                 _model = PharmacyRepository()._model_for(brand)
@@ -727,9 +738,7 @@ def pharmacy_export_api(request):
                 )
             except Exception:
                 _upd_pk = set()
-        else:
-            _upd_pk = set()
-        _extra_kw["id_in"] = list(_upd_pk) if _upd_pk else [-1]
+        _extra_kw["promo_or_ids"] = list(_upd_pk)
 
     col_keys = [c[0] for c in _PHARMACY_API_COLUMNS]
     col_labels = [c[1] for c in _PHARMACY_API_COLUMNS]

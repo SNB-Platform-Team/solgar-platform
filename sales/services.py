@@ -975,6 +975,7 @@ class PharmacyViewService:
               country_in=None, country_not_in=None,
               id_in=None, id_not_in=None,
               region_in=None,
+              promo_in=None, promo_or_ids=None,
               page: int = 1) -> dict:
         """
         Return pharmacy rows for a brand matching the filters (empty ignored).
@@ -1031,8 +1032,32 @@ class PharmacyViewService:
             qs = qs.filter(pharmacy_category=pharmacy_category)
         if pharmacy_type:
             qs = qs.filter(pharmacy_type=pharmacy_type)
+        # PROMO filtresi — coklu secim (VEYA). Uc kaynak OR'lanir:
+        #   promo        : tekli secim (geri uyum; dolu ise)
+        #   promo_in     : coklu normal promo degerleri (Баннер/Стойка...)
+        #   promo_or_ids : 'UPDATED' secildiyse, ekipmani olan eczanelerin PK'leri
+        #                  (UPDATED gercek bir promo degeri degil; id ile OR'lanir)
+        # Hepsi birlikte: promo IN (secilenler) VEYA id IN (UPDATED eczaneleri).
+        # Hicbiri yoksa promo filtresi uygulanmaz.
+        _promo_vals = []
         if promo:
-            qs = qs.filter(promo=promo)
+            _promo_vals.append(promo)
+        if promo_in:
+            _promo_vals.extend([p for p in promo_in if p])
+        _promo_vals = list(dict.fromkeys(_promo_vals))  # benzersiz, sira korunur
+        if _promo_vals or promo_or_ids is not None:
+            from django.db.models import Q
+            cond = Q()
+            any_cond = False
+            if _promo_vals:
+                cond |= Q(promo__in=_promo_vals)
+                any_cond = True
+            if promo_or_ids is not None:
+                # bos liste -> hicbir ekipmanli eczane; yine de OR'a dahil et
+                cond |= Q(id__in=list(promo_or_ids))
+                any_cond = True
+            if any_cond:
+                qs = qs.filter(cond)
         if marketing_staff:
             qs = qs.filter(marketing_staff=marketing_staff)
         if pharmacy_activeness:
@@ -1085,6 +1110,7 @@ class PharmacyViewService:
             country_in, country_not_in,
             id_in is not None, id_not_in,
             region_in is not None,   # TM kapsam kisiti de bir filtre (cache'i atla)
+            promo_in, promo_or_ids is not None,   # coklu promo da filtre (cache'i atla)
         ])
         total = self._paged_count(qs, model, has_filter, brand)
         return self._paginate(qs, page, total)
