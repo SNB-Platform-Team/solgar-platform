@@ -242,16 +242,17 @@ def azure_callback_view(request: HttpRequest) -> HttpResponse:
     )
 
     if created and user.access_level is None:
-        # Ilk giriste: menu_user_relation'daki kendi satirina gore AccessLevel
-        # (email -> employees -> employee_name -> menu satiri -> imza -> level).
-        # SADECE create aninda; sonradan admin elle degistirirse ezilmez.
-        # Menu'de bulunamazsa eski davranis: en dusuk rank (fallback).
-        from authorization.menu_access import level_for_email
+        # KURAL (08.12.2026): sisteme ILK kez giren HER yeni kullanici otomatik
+        # Medrep seviyesinde baslar. Eskiden once menu_user_relation'daki satira
+        # gore level ataniyor, bulunamazsa Medrep'e dusuyordu; artik menu satiri
+        # ne olursa olsun dogrudan Medrep atanir. Daha yetkili olmasi gereken
+        # kullanicinin level'ini admin ELLE yukseltir.
+        #
+        # SADECE create aninda ('created and access_level is None') calisir;
+        # MEVCUT kullanicilar ve sonradan admin'in verdigi level'lar ETKILENMEZ.
         from authorization.models import AccessLevel
 
-        level = level_for_email(email)
-        if level is None:
-            level = AccessLevel.objects.filter(name__iexact="Medrep").first()
+        level = AccessLevel.objects.filter(name__iexact="Medrep").first()
         if level:
             user.access_level = level
             user.save(update_fields=["access_level"])
