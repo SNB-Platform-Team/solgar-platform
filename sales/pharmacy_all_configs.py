@@ -80,7 +80,13 @@ _g('OTHERS', {'product': 'Product', 'pharmacy': 'PharmacyAddress', 'count': 'Cou
 # (Eski AVESTOCK/NEOPHARMSTOCK/APRELSTOCK/ZHIVIKASTOCK/VITASAMARASTOCK
 #  satirlari asagida gercek degerlerle guncellendi/duzeltildi.)
 _g('ZDOROVRUSTOCK', {'product': 'Наименование товара', 'pharmacy': 'Наименование аптеки', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': 'Кол-во', 'remAmount': 'Сумма (оптовые цены) без НДС', 'subgroup': '', 'lastColumn': 'Адрес аптеки'})
-_g('NEVISSTOCK', {'product': 'Номенклатура', 'pharmacy': 'Склад.Аптека', 'count': '', 'amount': '', 'pharmacyNo': 'Склад.Аптека.Номер аптеки', 'city': '', 'remCount': 'Количество Остаток', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Количество Остаток'})
+# NEVIS STOK: adres D kolonundan ('Адрес') alinmali. Eskiden pharmacy='Склад.Аптека'
+# (C kolonu, aptek ADI) idi; ayrica 'Склад.Аптека' substring olarak col1
+# ('Склад.Аптека.Номер аптеки (Невис)') ile de eslesiyordu -> adres yerine aptek
+# adi/numarasi baglaniyordu (Olga: 'adres C'den aliniyor, D olmali'). 'Адрес'
+# yalniz D'de gectigi icin benzersiz ve dogru kolona baglar. Aptek numarasi ayri
+# alanda (pharmacyNo) zaten B kolonundan geliyor.
+_g('NEVISSTOCK', {'product': 'Номенклатура', 'pharmacy': 'Адрес', 'count': '', 'amount': '', 'pharmacyNo': 'Склад.Аптека.Номер аптеки', 'city': '', 'remCount': 'Количество Остаток', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Количество Остаток'})
 # RIGLA .xlsb; pharmacy='ЦФО', pharmacyNo='Код АП'; basliklarda bastaki bosluk contains ile onemsiz.
 _g('RIGLASTOCK', {'product': 'Наименование', 'pharmacy': 'ЦФО', 'count': '', 'amount': '', 'pharmacyNo': 'Код АП', 'city': 'РК', 'remCount': 'Остаток на конец, уп', 'remAmount': 'Остаток на конец, закуп', 'subgroup': '', 'lastColumn': 'Остаток на конец, закуп'})
 _g('SHEKSNA', {'product': 'Номенклатура', 'pharmacy': '', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Номенклатура'})
