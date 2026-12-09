@@ -2361,6 +2361,19 @@ def me_api(request):
             except Exception:
                 _can_equipment = False
 
+        # Аптек/Врач sayfalari brand dropdown'unu bununla baslatir (VARSAYILAN,
+        # kilit degil — kullanici elle degistirebilir). Sadece bilinen iki domain
+        # otomatik secilir; diger domainler + superuser -> "" (serbest, bugunku
+        # davranis). NOT: equipment_catalog.brand_from_email KULLANILMAZ, cunku o
+        # eslesmeyen her domain'i SOLGAR sayar; burada eslesmezse bos kalmali.
+        _email_lc = (getattr(request.user, "email", "") or "").strip().lower()
+        if "@naturesbounty" in _email_lc or "naturesbounty." in _email_lc:
+            _default_brand = "BOUNTY"
+        elif "@solgarvitamin" in _email_lc or "solgarvitamin." in _email_lc:
+            _default_brand = "SOLGAR"
+        else:
+            _default_brand = ""   # diger domain / superuser -> serbest
+
         return Response({
             "authenticated": True,
             "username": request.user.username,
@@ -2374,6 +2387,8 @@ def me_api(request):
             "screens": screens,
             # Оборудование demo erisimi (True ise frontend ekipman bolumunu gosterir).
             "can_equipment": _can_equipment,
+            # Аптек/Врач brand dropdown varsayilani ("SOLGAR"/"BOUNTY"/"" serbest).
+            "default_brand": _default_brand,
         })
     return Response({"authenticated": False})
 

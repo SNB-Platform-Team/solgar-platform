@@ -1,0 +1,1 @@
+import{t as e}from"./authenticated-layout-DCNxBh5G.js";var t=e;export{t as component};
