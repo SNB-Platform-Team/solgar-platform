@@ -2374,6 +2374,24 @@ def me_api(request):
         else:
             _default_brand = ""   # diger domain / superuser -> serbest
 
+        # Карточка аптеки'de Регион/Город alanlari bununla acilir/kilitlenir.
+        # Olga: staff + territory_manager + (kapsami tanimli) regional_manager bu
+        # iki adres alanini duzenleyebilir; medrep ve kapsamsiz diger kullanicilar
+        # DUZENLEYEMEZ (frontend input'u disabled tutar). Backend yazma kontrolu
+        # (_can_edit_pharmacy_obj) zaten ayni mantikla zorluyor; bu flag SADECE UI
+        # icin — kural tek yerde (_tm_scope_regions ile tutarli).
+        _cepr = bool(getattr(request.user, "is_superuser", False)
+                     or getattr(request.user, "is_staff", False))
+        if not _cepr:
+            try:
+                if _tm_is_territory_manager(request.user):
+                    _cepr = True
+                else:
+                    _rm_scope = _tm_scope_regions(request.user)
+                    _cepr = bool(_rm_scope)   # dolu set -> True, bos/None(bos) -> False
+            except Exception:
+                _cepr = False
+
         return Response({
             "authenticated": True,
             "username": request.user.username,
@@ -2389,6 +2407,8 @@ def me_api(request):
             "can_equipment": _can_equipment,
             # Аптек/Врач brand dropdown varsayilani ("SOLGAR"/"BOUNTY"/"" serbest).
             "default_brand": _default_brand,
+            # Карточка аптеки Регион/Город alanlari duzenlenebilir mi (UI flag).
+            "can_edit_pharmacy_region": _cepr,
         })
     return Response({"authenticated": False})
 
@@ -4985,9 +5005,16 @@ def _can_edit_pharmacy_obj(user, obj, data):
     if _cmode == "except" and cur_country in set(_ccountries):
         return "Нет доступа к аптекам этой страны."
 
-    # Territory manager -> mevcut region + (degisiyorsa) hedef region kapsamda.
-    if _tm_is_territory_manager(user):
-        scope = _tm_scope_regions(user)   # None=sinirsiz, set=kapsam
+    # Territory manager VEYA kapsami (allowed_regions/districts) TANIMLI
+    # regional_manager -> yalniz kendi region kapsamindaki eczane; AYRICA region
+    # degistiriliyorsa HEDEF region de kapsamda olmali. (Olga: TM + RM Регион/
+    # Город duzenleyebilsin, ama sadece kendi bolgesinde. RM is_tm=False oldugu
+    # icin eskiden bu bloga DUSMUYOR, satir kisitsiz menecer gibi sayiliyordu.)
+    # Kapsami BOS olan menecer/IT buraya DUSMEZ -> asagida sinirsiz kalir; is_tm
+    # olan (kapsami bos olsa bile) eski guvenli davranisla reddedilir.
+    _scope = _tm_scope_regions(user)   # None=sinirsiz(staff), set=kapsam
+    if _tm_is_territory_manager(user) or (_scope is not None and len(_scope) > 0):
+        scope = _scope
         if scope is not None:
             if cur_region not in scope:
                 return "Эта аптека вне вашей территории."
@@ -5026,9 +5053,11 @@ def _can_create_pharmacy_in_region(user, data):
         return "Нет доступа к аптекам этой страны."
     if _cmode == "except" and new_country in set(_ccountries):
         return "Нет доступа к аптекам этой страны."
-    # TM -> yeni eczane region'u kapsamda olmali.
-    if _tm_is_territory_manager(user):
-        scope = _tm_scope_regions(user)
+    # TM VEYA kapsami TANIMLI RM -> yeni eczane region'u kapsamda olmali.
+    # (_can_edit_pharmacy_obj ile ayni mantik: kapsami bos menecer/IT sinirsiz.)
+    _scope = _tm_scope_regions(user)
+    if _tm_is_territory_manager(user) or (_scope is not None and len(_scope) > 0):
+        scope = _scope
         if scope is not None:
             new_region = (str((data or {}).get("region")) or "").strip()
             if new_region and new_region not in scope:
