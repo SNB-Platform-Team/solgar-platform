@@ -193,6 +193,7 @@ class DepoStorageParser:
         product_column = start_column = start_row = city_row = 0
         found = False
 
+        anchor_row = 0
         for row_no in range(v_limit):
             for col_no in range(h_limit):
                 if cfg.pivot_product_keyword and cfg.pivot_product_keyword in self._read(sheet, col_no, row_no):
@@ -200,12 +201,44 @@ class DepoStorageParser:
                     start_column = col_no + cfg.pivot_first_data_column_offset
                     start_row = row_no + cfg.pivot_first_data_row_offset
                     city_row = row_no + cfg.pivot_city_row_offset
+                    anchor_row = row_no
                     found = True
                     break
             if found:
                 break
         if not found:
             return out
+
+        # TOLERANS: config'in isaret ettigi city_row (sehir/depo basliklari satiri)
+        # BOS ise (o satirdaki veri kolonlarinda gecerli baslik yok), alternatif
+        # satirlari dene ve EN COK gecerli baslik iceren satiri sec. Ayni
+        # distributorun dosya formati aylar arasinda kayabiliyor (ornek VTIME:
+        # bir ay 'Product' ve depolar AYNI satirda, baska ay depolar bir UST
+        # satirda). Config degeri zaten doluysa HIC degismez -> diger tum
+        # distributorler ve dogru formatli dosyalar etkilenmez (regresyon yok).
+        stride_probe = getattr(cfg, "pivot_col_stride", 1) or 1
+
+        def _city_row_fill(cr):
+            if cr < 0:
+                return 0
+            n = 0
+            col = start_column
+            while col < h_limit:
+                h = self._read(sheet, col, cr)
+                if self._not_empty(h) and not self._is_total_row(h):
+                    n += 1
+                col += stride_probe
+            return n
+
+        if _city_row_fill(city_row) == 0:
+            best_cr, best_n = city_row, 0
+            # aday satirlar: urun basligi satiri, bir ustu, bir alti
+            for cand in (anchor_row, anchor_row - 1, anchor_row + 1):
+                n = _city_row_fill(cand)
+                if n > best_n:
+                    best_cr, best_n = cand, n
+            if best_n > 0:
+                city_row = best_cr
 
         table_index = 0
         stride = getattr(cfg, "pivot_col_stride", 1) or 1
