@@ -29,11 +29,16 @@ _g('A5', {'product': 'Товар', 'pharmacy': 'Аптека', 'count': '', 'amo
 _g('RIGLA', {'product': 'Наименование', 'pharmacy': 'Адрес аптеки', 'count': 'Продажи, уп', 'amount': 'Продажи, закуп', 'pharmacyNo': 'Код АП', 'city': '', 'remCount': '', 'remAmount': '', 'lastColumn': 'Продажи, закуп'})
 _g('RIIGLA', {'product': 'Наименование', 'pharmacy': 'Сайт', 'count': 'Продажи, уп', 'amount': 'Продажи, закуп', 'pharmacyNo': 'Код АП', 'city': '', 'remCount': '', 'remAmount': '', 'lastColumn': 'Продажи, закуп'})
 _g('UNIVERSTITETSKIE', {'product': 'Номенклатура', 'pharmacy': '', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Номенклатура'})
-_g('PLANETZDOROVIYA', {'product': 'Наименование товара', 'pharmacy': '', 'count': 'Продажи (кол-во)', 'amount': 'Продажи (сумма прих)', 'pharmacyNo': '', 'city': 'Регион', 'remCount': 'Остатки (кол-во)', 'remAmount': 'Остатки (сумма прих)', 'subgroup': '', 'lastColumn': 'Остатки (сумма прих)'})
-_g('PLANETZDOROVIYASIMPLEVERTICAL', {'product': 'Наименование товара', 'pharmacy': '', 'count': 'Продажи (кол-во)', 'amount': '', 'pharmacyNo': '', 'city': 'Регион', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Продажи (кол-во)'})
-_g('PLANETZDOROVIYAPURCHASE', {'product': 'Товар', 'pharmacy': '', 'count': 'Кол-во', 'amount': 'Сумма с НДС', 'pharmacyNo': '', 'city': 'Регион', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Сумма с НДС'})
-_g('PLANETZDOROVIYANEW', {'product': 'Наименование товара', 'pharmacy': '', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Наименование товара'})
-_g('PLANETZDOROVIYAOLD', {'product': 'Продажи (кол-во)', 'pharmacy': '', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Продажи (кол-во)'})
+# NOT: Config adlari eskiden 'ZDOROVIYA' (IYA) yaziliyordu ama Сеть dropdown'u ve
+# dosya adlari 'ZDOROVYIA' (YIA — 'й' harfi farkli siralamada). _norm_key ayirici
+# siler ama transliterasyon farkini duzeltmez: 'PLANETZDOROVIYA' not in
+# 'PLANETZDOROVYIA' -> get_config None donuyordu (Olga: 'кол-во не распознаётся').
+# Dropdown degeriyle (YIA) eslesecek sekilde duzeltildi.
+_g('PLANETZDOROVYIA', {'product': 'Наименование товара', 'pharmacy': '', 'count': 'Продажи (кол-во)', 'amount': 'Продажи (сумма прих)', 'pharmacyNo': '', 'city': 'Регион', 'remCount': 'Остатки (кол-во)', 'remAmount': 'Остатки (сумма прих)', 'subgroup': '', 'lastColumn': 'Остатки (сумма прих)'})
+_g('PLANETZDOROVYIASIMPLEVERTICAL', {'product': 'Наименование товара', 'pharmacy': '', 'count': 'Продажи (кол-во)', 'amount': '', 'pharmacyNo': '', 'city': 'Регион', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Продажи (кол-во)'})
+_g('PLANETZDOROVYIAPURCHASE', {'product': 'Товар', 'pharmacy': '', 'count': 'Кол-во', 'amount': 'Сумма с НДС', 'pharmacyNo': '', 'city': 'Регион', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Сумма с НДС'})
+_g('PLANETZDOROVYIANEW', {'product': 'Наименование товара', 'pharmacy': '', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Наименование товара'})
+_g('PLANETZDOROVYIAOLD', {'product': 'Продажи (кол-во)', 'pharmacy': '', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Продажи (кол-во)'})
 _g('EDELVESNEW', {'product': 'Наименование', 'pharmacy': '', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Наименование'})
 _g('EDELVES', {'product': 'Товар', 'pharmacy': '', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Товар'})
 _g('FARMLEND', {'product': 'Регионы', 'pharmacy': '', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Уфа'})
