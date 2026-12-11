@@ -34,7 +34,10 @@ _g('UNIVERSTITETSKIE', {'product': 'Номенклатура', 'pharmacy': '', '
 # siler ama transliterasyon farkini duzeltmez: 'PLANETZDOROVIYA' not in
 # 'PLANETZDOROVYIA' -> get_config None donuyordu (Olga: 'кол-во не распознаётся').
 # Dropdown degeriyle (YIA) eslesecek sekilde duzeltildi.
-_g('PLANETZDOROVYIA', {'product': 'Наименование товара', 'pharmacy': '', 'count': 'Продажи (кол-во)', 'amount': 'Продажи (сумма прих)', 'pharmacyNo': '', 'city': 'Регион', 'remCount': 'Остатки (кол-во)', 'remAmount': 'Остатки (сумма прих)', 'subgroup': '', 'lastColumn': 'Остатки (сумма прих)'})
+# pharmacy='Аптека': dosyada 'Аптека' kolonu aptek ADRESINI tutar
+# ('Адыгея, Майкоп, Пролетарская, 211'). Onceden bos oldugu icin adres gelmiyor,
+# yalniz Регион (city) doluyordu (Kalinina: 'адреса не встали, только регионы').
+_g('PLANETZDOROVYIA', {'product': 'Наименование товара', 'pharmacy': 'Аптека', 'count': 'Продажи (кол-во)', 'amount': 'Продажи (сумма прих)', 'pharmacyNo': '', 'city': 'Регион', 'remCount': 'Остатки (кол-во)', 'remAmount': 'Остатки (сумма прих)', 'subgroup': '', 'lastColumn': 'Остатки (сумма прих)'})
 _g('PLANETZDOROVYIASIMPLEVERTICAL', {'product': 'Наименование товара', 'pharmacy': '', 'count': 'Продажи (кол-во)', 'amount': '', 'pharmacyNo': '', 'city': 'Регион', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Продажи (кол-во)'})
 _g('PLANETZDOROVYIAPURCHASE', {'product': 'Товар', 'pharmacy': '', 'count': 'Кол-во', 'amount': 'Сумма с НДС', 'pharmacyNo': '', 'city': 'Регион', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Сумма с НДС'})
 _g('PLANETZDOROVYIANEW', {'product': 'Наименование товара', 'pharmacy': '', 'count': '', 'amount': '', 'pharmacyNo': '', 'city': '', 'remCount': '', 'remAmount': '', 'subgroup': '', 'lastColumn': 'Наименование товара'})
