@@ -240,6 +240,20 @@ LOGIN_URL: str = "accounts:login"
 LOGIN_REDIRECT_URL: str = "accounts:home"
 LOGOUT_REDIRECT_URL: str = "accounts:login"
 
+# --- Oturum guvenligi: hareketsizlik zaman asimi + tarayici kapaninca cikis ---
+# GUVENLIK: Kullanici bir sure hicbir sey yapmazsa oturum dusmeli; ayrica
+# tarayici kapaninca oturum bitmeli (ortak/paylasilan bilgisayarlarda onemli).
+#   - SESSION_COOKIE_AGE: oturumun azami yasi (saniye). 30 dk = 1800.
+#   - SESSION_SAVE_EVERY_REQUEST: her istekte oturum yeniden kaydedilir, boylece
+#     sayac SIFIRLANIR. Sonuc: kullanici AKTIFSE oturum uzar; 30 dk HAREKETSIZ
+#     kalirsa (istek gelmezse) oturum dolar -> "idle timeout" davranisi.
+#   - SESSION_EXPIRE_AT_BROWSER_CLOSE: cerez oturum-cerezi olur; tarayici
+#     kapaninca silinir -> yeniden acinca tekrar giris (ve Microsoft MFA) gerekir.
+# Idle suresini degistirmek icin SESSION_IDLE_TIMEOUT_SECONDS env'ini ayarla.
+SESSION_COOKIE_AGE: int = int(get_secret("SESSION_IDLE_TIMEOUT_SECONDS", "1800"))
+SESSION_SAVE_EVERY_REQUEST: bool = True
+SESSION_EXPIRE_AT_BROWSER_CLOSE: bool = True
+
 #  reCAPTCHA v3 (disabled locally while keys are empty)
 RECAPTCHA: dict[str, str] = {
     "SITE_KEY": get_secret("RECAPTCHA_SITE_KEY", ""),

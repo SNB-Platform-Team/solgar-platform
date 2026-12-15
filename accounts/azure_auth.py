@@ -46,6 +46,13 @@ def build_auth_url(state: str, redirect_uri: str | None = None) -> str:
         scopes=_SCOPES,
         state=state,
         redirect_uri=redirect_uri or settings.AZURE_AD["REDIRECT_URI"],
+        # GUVENLIK: her giriste Microsoft YENIDEN kimlik dogrulatsin (oturumu
+        # hatirlayip sessizce gecmesin). 'login' -> kullanici her seferinde
+        # Microsoft giris ekranindan gecer; boylece MFA da (Azure AD policy'ye
+        # gore) her oturumda sorulur. NOT: MFA'nin kesin her seferinde gelmesi
+        # ayrica Azure AD Conditional Access 'sign-in frequency' ayarina baglidir
+        # (IT tarafi); bu parametre kodun yapabileceginin tamamidir.
+        prompt="login",
     )
 
 
