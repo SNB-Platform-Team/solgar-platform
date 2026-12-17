@@ -1,0 +1,1 @@
+import{t as e}from"./authenticated-layout-_rLygLT3.js";var t=e;export{t as component};
