@@ -1,1 +1,0 @@
-import{v as e}from"./index-XDJN4f5a.js";var t=e;export{t as component};
