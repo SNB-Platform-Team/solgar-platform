@@ -1,0 +1,1 @@
+import{r as e}from"./executive-managers-CgopGmda.js";var t=e;export{t as component};

@@ -1,1 +1,0 @@
-import{y as e}from"./index-mz-Qtwd9.js";var t=e;export{t as component};

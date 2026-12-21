@@ -1,1 +1,0 @@
-import{r as e}from"./executive-managers-kaMlfdZ9.js";var t=e;export{t as component};

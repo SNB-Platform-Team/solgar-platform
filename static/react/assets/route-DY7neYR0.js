@@ -1,0 +1,1 @@
+import{t as e}from"./authenticated-layout-CH0If5R4.js";var t=e;export{t as component};
