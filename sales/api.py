@@ -504,18 +504,27 @@ def pharmacy_api(request):
     if _promo_updated:
         from .repositories import PharmacyRepository
         _upd_legacy = _equipment_legacy_ids(brand)
+        _cleared_legacy = _promo_cleared_legacy_ids(brand)
         _upd_pk = set()
-        if _upd_legacy:
-            try:
-                _model = PharmacyRepository()._model_for(brand)
-                _upd_pk = set(
+        try:
+            _model = PharmacyRepository()._model_for(brand)
+            # (a) ekipmani olan + eski PROMO'su DOLU eczaneler.
+            if _upd_legacy:
+                _upd_pk |= set(
                     _model.objects.filter(status=1,
                                           pharmacy_id__in=list(_upd_legacy))
                     .exclude(promo__isnull=True).exclude(promo="")
                     .values_list("id", flat=True)
                 )
-            except Exception:
-                _upd_pk = set()
+            # (b) eski promo'su ELLE TEMIZLENMIS eczaneler (promo bos; isaretli).
+            if _cleared_legacy:
+                _upd_pk |= set(
+                    _model.objects.filter(status=1,
+                                          pharmacy_id__in=list(_cleared_legacy))
+                    .values_list("id", flat=True)
+                )
+        except Exception:
+            _upd_pk = set()
         _promo_kw["promo_or_ids"] = list(_upd_pk)   # bos kume -> UPDATED eslesmez
 
     try:
@@ -532,6 +541,9 @@ def pharmacy_api(request):
     # legacy pharmacy_id kumesi. Satirin pharmacy_id'si bu kumedeyse PROMO
     # hucresi eski deger yerine 'UPDATED' gosterir.
     _equip_ids = _equipment_legacy_ids(brand)
+    # 'Удалить старое промо' ile eski promo'su ELLE TEMIZLENMIS eczaneler: promo
+    # DB'de bos ama tablo yine 'UPDATED' gostermeli (isaret platform tablosunda).
+    _cleared_ids = _promo_cleared_legacy_ids(brand)
     # BRAND kolonu: PharmacySolgar modelinde 'brand' alani YOK (sadece Bounty'de
     # var) -> getattr bos/None doner, kolon bos gorunurdu (Olga). Bu ekran zaten
     # brand'e gore filtreli (sagdaki dropdown), yani hangi marka oldugu bellidir:
@@ -540,11 +552,14 @@ def pharmacy_api(request):
     for rec in result["records"]:
         _rec_pid = getattr(rec, "pharmacy_id", None)
         _has_equip = bool(_rec_pid) and _rec_pid in _equip_ids
-        # 'UPDATED' SADECE PROMO zaten DOLU (eski deger var: баннер/стойка/...) VE
-        # o eczaneye оборудование girilmisse yazilir. PROMO bos ise dokunulmaz
-        # (bos kalir) — Olga: bos satira UPDATED eklenmez.
+        _is_cleared = bool(_rec_pid) and _rec_pid in _cleared_ids
+        # 'UPDATED' iki durumda yazilir:
+        #  (a) PROMO zaten DOLU (eski deger var) VE оборудование girilmis, ya da
+        #  (b) eski promo 'Удалить старое промо' ile temizlenmis (promo bos ama
+        #      isaretli) — Olga: temizlenen satir UPDATED gosterir.
+        # PROMO bos VE isaretsiz ise dokunulmaz (bos kalir — hic promo yok).
         _old_promo = (getattr(rec, "promo", "") or "").strip()
-        _is_updated = _has_equip and bool(_old_promo)
+        _is_updated = (_has_equip and bool(_old_promo)) or _is_cleared
         row = []
         for k in col_keys:
             v = getattr(rec, k, "")
@@ -5404,6 +5419,24 @@ def _equipment_legacy_ids(brand_full) -> set:
         return set()
 
 
+def _promo_cleared_legacy_ids(brand_full) -> set:
+    """Eski promo'su 'Удалить старое промо' ile elle temizlenmis eczanelerin
+    legacy pharmacy_id kumesi (secili brand). Bu kumedeki aptek -> tabloda
+    PROMO 'UPDATED' gosterilir (ekipman olmasa bile; promo DB'de bos).
+    Hata olursa bos kume (isaret gosterilmez, satirlar bozulmaz)."""
+    from .models import PharmacyPromoCleared
+    try:
+        brand_code = _equip_brand_code(brand_full)  # SL / BN
+        qs = PharmacyPromoCleared.objects.all()
+        if brand_code == "BN":
+            qs = (qs.filter(brand__iexact="BOUNTY") | qs.filter(brand__iexact="BN"))
+        else:
+            qs = (qs.exclude(brand__iexact="BOUNTY").exclude(brand__iexact="BN"))
+        return {pid for pid in qs.values_list("pharmacy_id", flat=True) if pid}
+    except Exception:
+        return set()
+
+
 def _lookup_image_id(imidzh, brand_code):
     """image_classification.id'yi bul: descr_image=имидж adi, brand=SL/BN.
     Normalize eslesme. imidzh bos ya da bulunamazsa None."""
@@ -5673,11 +5706,36 @@ def pharmacy_corner_log_api(request):
         address = _pharmacy_address_by_legacy(resolved_pid, brand)
     except Exception:
         address = ""
+
+    # 'Удалить старое промо' butonu icin: aptegin ESKI promo'su dolu mu ve zaten
+    # temizlenmis mi. Frontend butonu yalniz (old_promo dolu VE temizlenmemis)
+    # iken gosterir. Hata olursa buton gizlenir (guvenli taraf).
+    old_promo = ""
+    promo_cleared = False
+    try:
+        _pm = _pharmacy_model(brand)
+        _row = (_pm.objects.using("refdb")
+                .filter(pharmacy_id=resolved_pid, status=1)
+                .values_list("promo", flat=True).first())
+        old_promo = (_row or "").strip()
+    except Exception:
+        old_promo = ""
+    try:
+        from .models import PharmacyPromoCleared
+        promo_cleared = PharmacyPromoCleared.objects.filter(
+            pharmacy_id=resolved_pid, brand=brand).exists()
+    except Exception:
+        promo_cleared = False
+
     return Response({
         "pharmacy_id": resolved_pid,
         "address": address,
         "rows": rows,
         "demo": False,
+        # Buton gorunurlugu: eski promo dolu VE henuz temizlenmemis.
+        "old_promo": old_promo,
+        "promo_cleared": promo_cleared,
+        "can_clear_promo": bool(old_promo) and not promo_cleared,
     })
 
 
@@ -5685,6 +5743,87 @@ def pharmacy_corner_log_api(request):
 # (save) hem guncelleme (update) bu sinira uyar. Frontend de ayni siniri
 # uygular ama API dogrudan cagrilabildigi icin server tarafinda zorunludur.
 _EQUIP_MAX_PHOTOS = 2
+
+
+@api_view(["POST"])
+@permission_classes([HasScreen("PHARMACY")])  # satir-guvenligi asagida _user_can_access_pharmacy ile
+def pharmacy_promo_clear_api(request):
+    """'Удалить старое промо' — aptegin ESKI promo'sunu (korner/баннер/...) hem
+    tablodan hem DB'den (pharmacy_data_*.promo) SILER (bosaltir), yerine platform
+    tarafinda bir 'temizlendi' isareti birakir ki tablo 'UPDATED' gostersin.
+
+    Istek (JSON ya da form): { id, brand }
+      id    = aptek PK (frontend gonderir; _legacy_pharmacy_id ile legacy'ye cevrilir)
+      brand = aptek markasi (SL/BN ya da SOLGAR/BOUNTY)
+
+    Akis:
+      1) brand + legacy_pid coz, satir-guvenligi (_user_can_access_pharmacy).
+      2) Aptegin promo'sunu oku; BOS ise 400 (silinecek bir sey yok).
+      3) promo'yu bosalt -> save(using='refdb', update_fields=['promo']).
+      4) PharmacyPromoCleared kaydet (eski deger + kim/ne zaman; upsert).
+    DB'den gercekten siler; UPDATED DB'ye yazilmaz (tablo turetir).
+    """
+    from .models import PharmacyPromoCleared
+
+    data = request.data or {}
+    obj_id = data.get("id")
+    if obj_id in (None, ""):
+        return Response({"error": "id gerekli."}, status=400)
+
+    brand_key = _equip_brand_from_request(request)   # SOLGAR / BOUNTY
+    legacy_pid = _legacy_pharmacy_id(obj_id, brand_key)
+    if legacy_pid is None:
+        return Response({"error": "Аптека не найдена."}, status=404)
+
+    # Satir-guvenligi: ekipman yazabilen (bu aptege erisebilen) herkes.
+    if not _user_can_access_pharmacy(request.user, legacy_pid, brand_key):
+        return Response({"error": "Нет доступа к этой аптеке."}, status=403)
+
+    # Aptek satirini bul (status=1), promo'yu oku.
+    model = _pharmacy_model(brand_key)
+    try:
+        obj = (model.objects.using("refdb")
+               .filter(pharmacy_id=legacy_pid, status=1).first())
+    except Exception as exc:
+        return Response({"error": f"Ошибка загрузки аптеки: {exc}"}, status=500)
+    if obj is None:
+        return Response({"error": "Аптека не найдена."}, status=404)
+
+    old_promo = (getattr(obj, "promo", "") or "").strip()
+    if not old_promo:
+        return Response({"error": "Старое промо отсутствует."}, status=400)
+
+    # 1) DB'den sil (bosalt).
+    try:
+        obj.promo = ""
+        obj.save(using="refdb", update_fields=["promo"])
+    except Exception as exc:
+        return Response({"error": f"Не удалось удалить промо: {exc}"}, status=500)
+
+    # 2) 'temizlendi' isareti (platform DB). Ayni aptek icin tekse guncelle
+    #    (eski deger ilk silineni korur; tekrar basilirsa zarar vermez).
+    user_email = getattr(request.user, "email", "") or ""
+    try:
+        PharmacyPromoCleared.objects.update_or_create(
+            pharmacy_id=legacy_pid,
+            brand=brand_key,
+            defaults={"old_promo": old_promo[:120], "cleared_by": user_email[:255]},
+        )
+    except Exception:
+        # Isaret yazilamazsa promo yine de silindi; tablo UPDATED gosteremese bile
+        # veri butunlugu bozulmaz. Sessizce gec (loglanabilir).
+        import logging as _logging
+        _logging.getLogger("sales.equipment").warning(
+            "promo_clear: isaret yazilamadi pid=%s brand=%s", legacy_pid, brand_key)
+
+    return Response({
+        "ok": True,
+        "pharmacy_id": legacy_pid,
+        "brand": brand_key,
+        "old_promo": old_promo,
+        "promo": PROMO_UPDATED_LABEL,   # tabloda gosterilecek deger
+        "message": "Старое промо удалено.",
+    })
 
 
 @api_view(["POST"])

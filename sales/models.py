@@ -714,3 +714,36 @@ class PharmacyEquipmentPhoto(models.Model):
 
     def __str__(self) -> str:
         return self.blob_name
+
+
+class PharmacyPromoCleared(models.Model):
+    """Aptegin ESKI promo'su (korner/баннер/...) 'Удалить старое промо' butonuyla
+    elle temizlendi isareti — PLATFORMUN KENDI tablosu (Azure default DB).
+
+    Neden: eski promo pharmacy_data_* (Olga'nin external, managed=False) tablosunda
+    tutuluyor; buton onu DB'de BOSALTIR (promo=''). Ama 'bos promo' ile 'hic promo
+    girilmemis aptek' ayirt edilemez, oysa tablo bu aptegi yine 'UPDATED' gostermeli.
+    Bu tablo o isareti saklar: legacy_pid+brand burada ise -> UPDATED (ekipman
+    olmasa bile). Ayrica silinen eski deger + kim/ne zaman denetim/ger donus icin.
+    External tabloya kolon EKLEMEDEN cozum (o tablo managed degil)."""
+
+    pharmacy_id = models.IntegerField("Pharmacy ID (legacy)", db_index=True)
+    brand = models.CharField("Brand", max_length=20, default="SOLGAR")
+    old_promo = models.CharField("Silinen eski промо", max_length=120, blank=True)
+    cleared_by = models.CharField("Temizleyen", max_length=255, blank=True)
+    cleared_at = models.DateTimeField("Temizlendi", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Очищенное старое промо"
+        verbose_name_plural = "Очищенные старые промо"
+        db_table = "intern_pharmacy_promo_cleared"
+        ordering = ["-cleared_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["pharmacy_id", "brand"],
+                name="uniq_promo_cleared_pid_brand",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.brand} #{self.pharmacy_id}: cleared {self.old_promo!r}"

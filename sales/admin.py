@@ -169,6 +169,20 @@ class PharmacyEquipmentAdmin(admin.ModelAdmin):
         return obj.photos.count() if hasattr(obj, "photos") else 0
 
 
+from .models import PharmacyPromoCleared
+
+
+@admin.register(PharmacyPromoCleared)
+class PharmacyPromoClearedAdmin(admin.ModelAdmin):
+    """'Удалить старое промо' ile eski promo'su temizlenen aptekler — denetim +
+    ger donus. Silinen eski deger (old_promo), kim (cleared_by), ne zaman."""
+    list_display = ("id", "pharmacy_id", "brand", "old_promo", "cleared_by",
+                    "cleared_at")
+    list_filter = ("brand",)
+    search_fields = ("pharmacy_id", "old_promo", "cleared_by")
+    ordering = ("-cleared_at",)
+
+
 # Yukleme gecmisi paneli (UploadLog proxy modelini register eder).
 # SOC panelindeki 'from . import soc_admin' ile ayni desen.
 from . import upload_log_admin  # noqa: E402,F401
