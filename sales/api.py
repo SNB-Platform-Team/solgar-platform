@@ -5116,6 +5116,36 @@ def _equip_brand_code(brand_full) -> str:
     return "BN" if ("BOUNTY" in b or b == "BN") else "SL"
 
 
+def _equip_brand_from_request(request) -> str:
+    """Оборудование akisinda brand (SOLGAR/BOUNTY) belirle.
+
+    ONCELIK: frontend'in gonderdigi brand (аптек kartinin BRAND kolonu — SL/BN
+    ya da SOLGAR/BOUNTY, GET query ya da POST). Boylece имидж/промо/подтип APTEGIN
+    markasindan gelir (kullanicinin e-postasindan DEGIL): @solgarvitamin.ru bir
+    kullanici BN bir aptege islem yaparsa Bounty имидж/промо'su gorur.
+
+    GUVENLIK: brand'e dayali satir yazimi _user_can_access_pharmacy(user,
+    legacy_pid, brand) ile korunur — kullanici o brand+аптек'e erisemiyorsa
+    islem reddedilir, yani brand degistirerek baskasinin aptegine yazamaz.
+    Bu yuzden listeleme ucларинda (meta/subtypes) brand'e guvenmek emniyetli.
+
+    Gecerli brand gelmezse e-posta alan adina duser (eski davranis)."""
+    raw = ""
+    try:
+        raw = (request.GET.get("brand") or "").strip()
+        if not raw and request.method == "POST":
+            raw = (request.POST.get("brand") or "").strip()
+    except Exception:
+        raw = ""
+    u = raw.upper()
+    if u in ("SL", "SOLGAR") or "SOLGAR" in u:
+        return "SOLGAR"
+    if u in ("BN", "BOUNTY", "NB") or "BOUNTY" in u:
+        return "BOUNTY"
+    from .equipment_catalog import brand_from_email
+    return brand_from_email(getattr(request.user, "email", "") or "")
+
+
 def _norm_match(s) -> str:
     """Eslesme icin normalize: strip + lower + ic bosluklari tek bosluga indir +
     tire etrafindaki bosluklari kaldir. image_classification.descr_image ile
@@ -5563,7 +5593,7 @@ def pharmacy_equipment_save_api(request):
     from sales import blob_storage as _blob
     from .equipment_catalog import (
         promo_requires_imidzh, max_imidzh_for_promo, promo_has_placement,
-        split_imidzh, join_imidzh, clean_placement, brand_from_email,
+        split_imidzh, join_imidzh, clean_placement,
     )
 
     obj_id = request.POST.get("id")
@@ -5596,10 +5626,13 @@ def pharmacy_equipment_save_api(request):
     if not (promo or subtype):
         return Response({"error": "Выберите промо и подтип."}, status=400)
 
-    # Brand kullanicinin e-posta alan adindan belirlenir (Olga: Solgar hesaplari
-    # @solgarvitamin.ru, Bounty hesaplari @naturesbounty.ru). Frontend'den gelen
-    # brand'e GUVENILMEZ; _legacy_pharmacy_id ve kayit bu brand'e gore.
-    brand_key = brand_from_email(getattr(request.user, "email", "") or "")
+    # Brand APTEGIN markasindan gelir: frontend аптек kartinin BRAND kolonunu
+    # (SL/BN ya da SOLGAR/BOUNTY) gonderir; _legacy_pharmacy_id ve kayit bu
+    # brand'e gore. GUVENLIK: brand degistirmek baskasinin aptegine yazim
+    # saglamaz — _user_can_access_pharmacy(user, legacy_pid, brand_key) o brand+
+    # аптек icin erisimi dogrular, erisim yoksa islem reddedilir. Gecerli brand
+    # gelmezse e-posta alan adina duser.
+    brand_key = _equip_brand_from_request(request)
 
     # Must-have имидж (presence_image=1 promo'lari: Ролл-ап/Лайтбокс/
     # Антикражные ворота/Плакат) icin имидж ZORUNLU. Imidж sayisi siniri
@@ -5911,16 +5944,20 @@ def pharmacy_equipment_update_api(request):
 @permission_classes([HasScreen("PHARMACY")])  # Оборудование: PHARMACY ekrani olan herkes (satir-guvenligi yazma uclarinda zorunlu)
 def pharmacy_equipment_meta_api(request):
     """Оборудование demo metasi — frontend bir cagrida alir:
-      - brand: kullanicinin markasi (e-posta alan adindan; @naturesbounty->BOUNTY)
+      - brand: APTEGIN markasi (?brand=SL/BN ya da SOLGAR/BOUNTY; yoksa e-posta)
       - promos: [{name, requires_imidzh}]  (secilebilir promo + must-have bayragi)
       - imidzh: o brand'in POS имидж ADLARI (frontend ad->static gorsel esler)
     Gorsellerin kendisi frontend repo'sunda; backend yalniz ad + must-have bilir.
+
+    Marka APTEGIN BRAND kolonundan gelir (frontend ?brand gonderir): BN aptek ->
+    Bounty имидж/промо, SL aptek -> Solgar. Kullanicinin e-postasi BELIRLEYICI
+    DEGIL (gecerli brand gelmezse geriye donuk olarak e-postaya duser).
     """
     from .equipment_catalog import (
         EQUIPMENT_PROMOS, promo_requires_imidzh, max_imidzh_for_promo,
-        promo_has_placement, pos_images_for_brand, brand_from_email,
+        promo_has_placement, pos_images_for_brand,
     )
-    brand = brand_from_email(getattr(request.user, "email", "") or "")
+    brand = _equip_brand_from_request(request)
     # Her promo icin (solgar_cor.presence_image'den canli):
     #   max_imidzh   -> secilebilecek en fazla imidж (max_image_quantity).
     #                   must-have degil -> 0; Антикражные/Плакат/Лайтбокс/
@@ -5961,24 +5998,23 @@ def pharmacy_equipment_subtypes_api(request):
       dimensions -> размер       (ornek '210х75х37', 'индивидуальные')
       brand      -> SL / BN
 
-    Marka kullanicinin e-postasindan belirlenir (SOLGAR->SL, BOUNTY->BN).
+    Marka APTEGIN BRAND kolonundan gelir (frontend ?brand=SL/BN ya da SOLGAR/
+    BOUNTY gonderir); gecerli brand gelmezse e-postaya duser.
     Olga: Стойка подтip'leri markaya gore FARKLI (SL 8, BN 3). Frontend подтип'i
     GORSELLE sectirir (ad -> frontend static gorsel), secilince размер otomatik
     dolar ve disable olur. Bu yuzden размер'i kullanici GIRMEZ; buradan gelir.
 
-    Parametre: ?promo=Стойка  (zorunlu). Donen:
+    Parametre: ?promo=Стойка (zorunlu), ?brand=SL/BN (aptek markasi). Donen:
       {promo, brand, subtypes: [{podtip, razmer}, ...]}
     подтип'e gore A-Z sirali; ayni подтип birden fazla satirda ise ilk размер.
     """
-    from .equipment_catalog import brand_from_email
-
     promo = (request.GET.get("promo") or "").strip()
     if not promo:
         return Response({"error": "promo gerekli."}, status=400)
 
-    brand_full = brand_from_email(getattr(request.user, "email", "") or "")
+    brand_full = _equip_brand_from_request(request)
     # prm_pos_classification.brand: 'SL' / 'BN'. Katalog brand'i SOLGAR/BOUNTY.
-    brand_code = "BN" if "BOUNTY" in brand_full.upper() else "SL"
+    brand_code = _equip_brand_code(brand_full)
 
     sql = (
         "SELECT medrep AS podtip, dimensions AS razmer "
