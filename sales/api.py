@@ -5128,9 +5128,20 @@ def _norm_match(s) -> str:
 
 
 def _lookup_equip_id(promo, subtype, size, brand_code):
-    """prm_pos_classification.id'yi bul: marketing=promo, medrep=подтип,
-    dimensions=размер, brand=SL/BN. Normalize (TRIM+bosluk+lower) eslesme.
-    Bulunamazsa None (cagiran NULL yazar + loglar)."""
+    """prm_pos_classification.id'yi bul (equip_id). ESLESME ANAHTARI: medrep=подтип.
+
+    NOT (21.12.2026 duzeltme — Olga: 'equip_id null'): Eskiden eslesme
+    marketing=promo AND medrep=подтип idi. Ama kaydedilen promo COGUL/BUYUK
+    ('СТОЙКИ','КОВРИК','КОРНЕР') gelirken prm_pos_classification.marketing TEKIL
+    ('Стойка','Корнер') ya da farkli ('Брендированный коврик') -> normalize
+    sonrasi bile eslesmiyor ('стойки' != 'стойка') -> hicbir satir -> equip_id
+    NULL. Oysa medrep (подтип, ornek 'Стойка закрытая широкая серая') AYNI marka
+    icinde BENZERSIZ ve kaydedilen subtype ile BIREBIR tutuyor (dogrulandi: ayni
+    marka icinde tekrarlayan medrep=0). Bu yuzden artik promo/marketing ESLESME
+    SARTI DEGIL; подтип (medrep) tek dogru satiri verir. размер (dimensions)
+    yalnizca ayni подтип birden cok satirda olursa ayirt etmek icin kullanilir.
+    Normalize (TRIM+bosluk+tire+lower) eslesme. Bulunamazsa None (cagiran NULL
+    yazar + loglar)."""
     from django.db import connections
     try:
         with connections["refdb"].cursor() as cur:
@@ -5140,18 +5151,19 @@ def _lookup_equip_id(promo, subtype, size, brand_code):
                 "WHERE UPPER(TRIM(brand)) = %s",
                 [brand_code],
             )
-            np, ns, nz = _norm_match(promo), _norm_match(subtype), _norm_match(size)
-            # once promo+подтип+размер tam (normalize) eslesme; yoksa promo+подтип.
-            cand_full = None
-            cand_ps = None
+            ns, nz = _norm_match(subtype), _norm_match(size)
+            # medrep=подтип eslesen satirlar; размер tutan varsa ONCE o (ayni
+            # подтип birden cok размер'li olursa dogru olani sec), yoksa ilk подтип.
+            cand_sub = None       # sadece подтип eslesti
+            cand_sub_dim = None   # подтип + размер eslesti
             for rid, mk, md, dm in cur.fetchall():
-                if _norm_match(mk) == np and _norm_match(md) == ns:
-                    if cand_ps is None:
-                        cand_ps = rid
-                    if _norm_match(dm) == nz:
-                        cand_full = rid
+                if _norm_match(md) == ns:
+                    if cand_sub is None:
+                        cand_sub = rid
+                    if nz and _norm_match(dm) == nz:
+                        cand_sub_dim = rid
                         break
-            return cand_full or cand_ps
+            return cand_sub_dim or cand_sub
     except Exception:
         return None
 
