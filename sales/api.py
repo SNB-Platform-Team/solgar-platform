@@ -721,6 +721,22 @@ def pharmacy_export_api(request):
     # satir etiketi hem de UPDATED filtresi icin).
     _equip_ids = _equipment_legacy_ids(brand)
 
+    # POS-class (Оборудование) filtresi — pharmacy_api ile AYNI. Eksikse 'Скачать'
+    # bu filtreyi yok sayip TUM veriyi indiriyordu (tablo daraliyor ama Excel
+    # tum veriyi veriyordu). pos_class coklu, OR: secilen class'lardan birine
+    # sahip ekipmanli eczanelerin PK kumesi -> id_in. Secim var ama eslesme yok
+    # -> id_in=[] -> hicbir satir (dogru). service.query'ye asagida gecilir.
+    _pos_class_kw = {}
+    _pos_class_raw = (request.GET.get("pos_class") or "").strip()
+    if _pos_class_raw:
+        _classes = [c.strip() for c in _pos_class_raw.split(",") if c.strip()]
+        if _classes:
+            try:
+                _pk_ids = _pharmacy_pk_ids_by_pos_class(brand, _classes)
+            except Exception:
+                _pk_ids = set()
+            _pos_class_kw["id_in"] = list(_pk_ids)
+
     _extra_kw = {}
     if _promo_normal:
         _extra_kw["promo_in"] = _promo_normal
@@ -747,7 +763,8 @@ def pharmacy_export_api(request):
         page = 1
         while True:
             result = service.query(brand=brand, search=search, page=page,
-                                   **_sec_kw, **_extra_kw, **filters)
+                                   **_sec_kw, **_extra_kw, **_pos_class_kw,
+                                   **filters)
             for rec in result["records"]:
                 _rec_pid = getattr(rec, "pharmacy_id", None)
                 _has_equip = bool(_rec_pid) and _rec_pid in _equip_ids
