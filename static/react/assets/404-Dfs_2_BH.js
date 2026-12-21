@@ -1,0 +1,1 @@
+import{v as e}from"./index-Bf_qPqlk.js";var t=e;export{t as component};
