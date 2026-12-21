@@ -1,1 +1,0 @@
-import{t as e}from"./authenticated-layout-Q8HMHpLT.js";var t=e;export{t as component};

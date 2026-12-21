@@ -1,0 +1,1 @@
+import{y as e}from"./index-BOTRsAKX.js";var t=e;export{t as component};

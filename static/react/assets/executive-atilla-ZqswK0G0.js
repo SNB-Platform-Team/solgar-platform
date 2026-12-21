@@ -1,1 +1,0 @@
-import{t as e}from"./executive-managers-BaVVzIgr.js";var t=e;export{t as component};
