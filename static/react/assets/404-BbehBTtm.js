@@ -1,0 +1,1 @@
+import{v as e}from"./index-dR6-jDvi.js";var t=e;export{t as component};
