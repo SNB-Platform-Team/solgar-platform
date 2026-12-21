@@ -620,6 +620,7 @@ class GeocodeSettings(models.Model):
     PROVIDER_CHOICES = [
         ("dadata", "DaData"),
         ("yandex", "Yandex"),
+        ("2gis", "2GIS"),
     ]
 
     provider = models.CharField(
@@ -628,6 +629,9 @@ class GeocodeSettings(models.Model):
     dadata_key = models.CharField("DaData Key", max_length=255, blank=True)
     dadata_secret = models.CharField("DaData Secret", max_length=255, blank=True)
     yandex_key = models.CharField("Yandex Key", max_length=255, blank=True)
+    # 2GIS Geocoder — Rusya DISI ulkeler (Ukrayna haric) icin. Anahtar yoneticiden
+    # alindi (Kazakistan + diger CIS ulkeleri). Docs: docs.2gis.com/api/search/geocoder
+    twogis_key = models.CharField("2GIS Key", max_length=255, blank=True)
     is_active = models.BooleanField("Активен", default=True)
     updated_at = models.DateTimeField("Обновлено", auto_now=True)
 

@@ -99,7 +99,7 @@ from .models import GeocodeSettings
 @admin.register(GeocodeSettings)
 class GeocodeSettingsAdmin(admin.ModelAdmin):
     list_display = ("provider", "is_active", "updated_at")
-    fields = ("provider", "is_active", "dadata_key", "dadata_secret", "yandex_key")
+    fields = ("provider", "is_active", "dadata_key", "dadata_secret", "yandex_key", "twogis_key")
 
 from django.utils.html import format_html
 from .models import PharmacyEquipment, PharmacyEquipmentPhoto

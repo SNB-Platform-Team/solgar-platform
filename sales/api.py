@@ -4242,6 +4242,9 @@ def doctor_geocode_api(request):
     address = (data.get("address") or "").strip()
     if not address:
         return Response({"error": "Адрес пустой."}, status=400)
+    # Ulke (frontend formdaki Страна). Provider secimi buna gore: Rusya -> mevcut
+    # (DaData/Yandex), Ukrayna -> Yandex, DIGER ulkeler (Kazakistan vb.) -> 2GIS.
+    country = (data.get("country") or "").strip()
 
     cfg = GeocodeSettings.current()
     provider = (cfg.provider if cfg else "dadata").lower()
@@ -4253,8 +4256,22 @@ def doctor_geocode_api(request):
         "building_type": "", "error": "",
     }
 
+    # Ulke-bazli provider yonlendirmesi (yoneticinin karari: Rusya disi, Ukrayna
+    # haric, 2GIS). country bos gelirse mevcut global provider kullanilir (geriye
+    # donuk uyum). 2GIS anahtari yoksa _geocode_2gis hata doner.
+    cu = country.lower()
+    is_russia = cu in ("russia", "россия", "rusya", "")
+    is_ukraine = cu in ("ukraine", "украина", "ukrayna")
+
     try:
-        if provider == "yandex":
+        if country and not is_russia:
+            if is_ukraine:
+                # 2GIS Ukrayna'yi kapsamiyor -> Yandex (bos ise DaData'ya dusme).
+                out = _geocode_yandex(address, out)
+            else:
+                # Kazakistan + diger CIS ulkeleri -> 2GIS.
+                out = _geocode_2gis(address, out)
+        elif provider == "yandex":
             out = _geocode_yandex(address, out)
         else:
             out = _geocode_dadata(address, out)
@@ -4405,6 +4422,99 @@ def _geocode_yandex(address, out):
             out["home_number"] = c["house"]
     except (KeyError, IndexError):
         out["error"] = "Не удалось разобрать ответ Yandex."
+    return out
+
+
+def _geocode_2gis(address, out):
+    """2GIS Geocoder — Rusya DISI ulkeler (Ukrayna haric: Kazakistan, Armenia,
+    Azerbaijan, Belarus, Kyrgystan, Tajikistan, Uzbekistan).
+
+    Forward geocode: adres metni -> koordinat + ayristirilmis adres. Cikti ayni
+    'out' formatina cevrilir (DaData/Yandex ile birebir ayni anahtarlar), boylece
+    frontend tek bir cevap sekli gorur.
+    Docs: https://docs.2gis.com/api/search/geocoder/overview
+    Endpoint: GET https://catalog.api.2gis.com/3.0/items/geocode
+      q=<adres>, key=<anahtar>,
+      fields=items.point,items.adm_div,items.address,items.full_name
+    Yanit: meta.code==200, result.items[0] -> point{lat,lon}, full_name,
+      adm_div[{type: country/region/city/..., name}], address.components.
+    """
+    import os
+    import requests
+    from .models import GeocodeSettings
+
+    cfg = GeocodeSettings.current()
+    key = (cfg.twogis_key if cfg else "") or os.environ.get("TWOGIS_KEY", "")
+    if not key:
+        out["error"] = "2GIS ключ не настроен."
+        return out
+
+    resp = requests.get(
+        "https://catalog.api.2gis.com/3.0/items/geocode",
+        params={
+            "q": address,
+            "fields": "items.point,items.adm_div,items.address,items.full_name",
+            "key": key,
+        },
+        timeout=10,
+    )
+    if resp.status_code != 200:
+        out["error"] = f"2GIS error {resp.status_code}"
+        return out
+
+    try:
+        j = resp.json()
+        meta_code = (j.get("meta") or {}).get("code")
+        items = (j.get("result") or {}).get("items") or []
+        if meta_code != 200 or not items:
+            out["error"] = "Адрес не найден."
+            return out
+        it = items[0]
+
+        # Koordinat: point{lat,lon}. (DaData/Yandex ile ayni: point_x=lon, _y=lat.)
+        pt = it.get("point") or {}
+        if pt.get("lon") is not None:
+            out["point_x"] = str(pt.get("lon"))
+        if pt.get("lat") is not None:
+            out["point_y"] = str(pt.get("lat"))
+
+        # Tam adres.
+        out["full_address"] = it.get("full_name") or it.get("address_name") or ""
+        # Nesne tipi (DaData house_type / Yandex kind benzeri).
+        out["building_type"] = it.get("type") or ""
+
+        # adm_div: idari birimler [{type, name}]. type: country/region/city/
+        # district/... Область/Город buradan gelir (ozel alan yok).
+        for d in (it.get("adm_div") or []):
+            dtype = (d.get("type") or "").lower()
+            name = d.get("name") or ""
+            if not name:
+                continue
+            if dtype == "country":
+                # country_code yok; ulke adini birakmiyoruz (cascade zaten dolu).
+                pass
+            elif dtype == "region":
+                out["administrative_area_name"] = name
+            elif dtype in ("city", "settlement"):
+                out["city"] = name
+                if not out.get("sub_administrative_area_name"):
+                    out["sub_administrative_area_name"] = name
+            elif dtype in ("district", "division"):
+                out["sub_administrative_area_name"] = name
+
+        # address.components: sokak + bina no (varsa).
+        addr = it.get("address") or {}
+        comps = addr.get("components") or []
+        for c in comps:
+            ctype = (c.get("type") or "").lower()
+            if ctype == "street_number":
+                if c.get("street") and not out.get("street"):
+                    out["street"] = c.get("street")
+                if c.get("number") and not out.get("home_number"):
+                    out["home_number"] = c.get("number")
+        # Yedek: address_name "улица X, 3" -> sokak/no cikmazsa dokunma.
+    except (KeyError, IndexError, ValueError, TypeError):
+        out["error"] = "Не удалось разобрать ответ 2GIS."
     return out
 
 
