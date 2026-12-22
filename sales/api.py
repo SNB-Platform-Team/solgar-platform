@@ -4493,13 +4493,12 @@ def _geocode_2gis(address, out):
         if pt.get("lat") is not None:
             out["point_y"] = str(pt.get("lat"))
 
-        # Tam adres.
-        out["full_address"] = it.get("full_name") or it.get("address_name") or ""
         # Nesne tipi (DaData house_type / Yandex kind benzeri).
         out["building_type"] = it.get("type") or ""
 
         # adm_div: idari birimler [{type, name}]. type: country/region/city/
         # district/... Область/Город buradan gelir (ozel alan yok).
+        _city = ""
         for d in (it.get("adm_div") or []):
             dtype = (d.get("type") or "").lower()
             name = d.get("name") or ""
@@ -4512,6 +4511,7 @@ def _geocode_2gis(address, out):
                 out["administrative_area_name"] = name
             elif dtype in ("city", "settlement"):
                 out["city"] = name
+                _city = name
                 if not out.get("sub_administrative_area_name"):
                     out["sub_administrative_area_name"] = name
             elif dtype in ("district", "division"):
@@ -4527,7 +4527,25 @@ def _geocode_2gis(address, out):
                     out["street"] = c.get("street")
                 if c.get("number") and not out.get("home_number"):
                     out["home_number"] = c.get("number")
-        # Yedek: address_name "улица X, 3" -> sokak/no cikmazsa dokunma.
+
+        # Полный адрес (tam adres):
+        #   2GIS 'full_name'i POI/bina ADINI verir ("Астана, Promenade Expo,
+        #   жилой комплекс") -> adres degil, kafa karistirir. Dogru tam adres
+        #   'address_name' ("проспект Мангилик Ел, 52 блок B1"). Sehir onda yoksa
+        #   onune ekleriz: "Астана, проспект Мангилик Ел, 52 блок B1".
+        #   address_name yoksa sehir+sokak+no'dan kurariz; o da yoksa son care
+        #   full_name. Boylece POI adi yerine gercek adres yazilir.
+        _addr_name = (it.get("address_name") or "").strip()
+        if _addr_name:
+            if _city and not _addr_name.lower().startswith(_city.lower()):
+                out["full_address"] = f"{_city}, {_addr_name}"
+            else:
+                out["full_address"] = _addr_name
+        elif out.get("street"):
+            _parts = [p for p in (_city, out.get("street"), out.get("home_number")) if p]
+            out["full_address"] = ", ".join(_parts)
+        else:
+            out["full_address"] = it.get("full_name") or ""
     except (KeyError, IndexError, ValueError, TypeError):
         out["error"] = "Не удалось разобрать ответ 2GIS."
     return out
