@@ -5274,8 +5274,21 @@ def _equip_brand_from_request(request) -> str:
 
     Gecerli brand gelmezse e-posta alan adina duser (eski davranis)."""
     raw = ""
+    # brand su kaynaklarin sirasiyla aranir: GET query -> JSON/form body
+    # (request.data, DRF) -> POST form. Frontend POST uclarinda brand'i JSON
+    # BODY'de gonderir (ornek: promo/clear {id, brand}); bu request.POST'ta
+    # DEGIL request.data'dadir. Onceden sadece GET+POST okunuyordu, bu yuzden
+    # JSON body'deki brand KACIRILIYOR ve SOLGAR'a dusuluyordu -> BOUNTY aptek
+    # Solgar modelinde aranip 'Аптека не найдена' donuyordu (Olga sikayeti).
     try:
         raw = (request.GET.get("brand") or "").strip()
+        if not raw:
+            try:
+                _d = getattr(request, "data", None)
+                if isinstance(_d, dict):
+                    raw = (_d.get("brand") or "").strip()
+            except Exception:
+                pass
         if not raw and request.method == "POST":
             raw = (request.POST.get("brand") or "").strip()
     except Exception:
