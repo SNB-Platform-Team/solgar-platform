@@ -1,0 +1,1 @@
+import{y as e}from"./index-7xd1PkCO.js";var t=e;export{t as component};

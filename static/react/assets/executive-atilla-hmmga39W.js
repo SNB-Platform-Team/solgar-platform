@@ -1,0 +1,1 @@
+import{t as e}from"./executive-managers-DLbslYUu.js";var t=e;export{t as component};
