@@ -1,0 +1,1 @@
+import{r as e}from"./analytics-1c-X6H4PJCa.js";var t=e;export{t as component};
