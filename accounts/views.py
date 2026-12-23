@@ -32,8 +32,8 @@ def _country_from_employees(email: str) -> str:
     (Russia, Kazakhistan, Ukraine ...), bu yuzden country-lock ve Страна
     dropdown ile dogrudan eslesir. Bulunamazsa '' (kisit yok; admin elle
     girer). solgar_org'a solgar_app'in SELECT yetkisi olmayabilir, bu yuzden
-    solgar_prm gibi refdb baglantisindan okunur. Sadece ILK SSO olusturmada
-    (get_or_create defaults) cagrilir; sonradan admin elle degistirirse ezilmez.
+    solgar_prm gibi refdb baglantisindan okunur. HER SSO giriste cagrilir:
+    employees.country MASTER, User.country ondan tazelenir (bkz. microsoft_callback).
     """
     email = (email or "").strip().lower()
     if not email or "@" not in email:
@@ -232,14 +232,26 @@ def azure_callback_view(request: HttpRequest) -> HttpResponse:
             "first_name": name.split(" ")[0] if name else "",
             "last_name": " ".join(name.split(" ")[1:]) if " " in name else "",
             "user_type": UserType.EMPLOYEE,
-            # Ulke: solgar_org.employees.country'den (SADECE ilk olusturmada).
-            # Employees'teki yazim prm_countries ile birebir ayni oldugu icin
-            # country-lock ve Страna dropdown ile dogrudan eslesir. Eslesme
-            # yoksa '' (kisit yok). defaults'ta oldugu icin yalnizca create
-            # aninda uygulanir; sonradan admin elle degistirirse ezilmez.
+            # Ulke: solgar_org.employees.country'den. defaults ILK olusturmada
+            # uygulanir; MEVCUT kullanicilar icin asagida her giriste tazelenir.
             "country": _country_from_employees(email),
         },
     )
+
+    # Ulke senkronu (KARAR 23.12.2026): solgar_org.employees.country MASTER'dir.
+    # Her SSO giriste User.country, employees'ten TAZELENIR. Boylece Workbench'te
+    # employees.country degistirilince kullanici bir sonraki giriste otomatik
+    # duzelir; admin panelden elle degistirmeye gerek yok. Admin'den elle yapilan
+    # degisiklik bir sonraki giriste employees degeriyle EZILIR (employees kazanir).
+    # Guvenlik: employees BOS donerse User.country'ye DOKUNULMAZ (mevcut deger
+    # korunur) — employees'te kaydi olmayan kullanicinin ulkesi yanlislikla
+    # bosaltilmasin. Sadece deger gercekten degisiyorsa yazilir (gereksiz DB
+    # yazimi yok). create aninda zaten defaults ile atandigi icin tekrar yazmaz.
+    if not created:
+        _emp_country = _country_from_employees(email)
+        if _emp_country and _emp_country != (user.country or ""):
+            user.country = _emp_country
+            user.save(update_fields=["country"])
 
     if created and user.access_level is None:
         # KURAL (08.12.2026): sisteme ILK kez giren HER yeni kullanici otomatik
