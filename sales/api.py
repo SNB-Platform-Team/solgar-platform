@@ -2230,6 +2230,25 @@ def _entry_user_name(user) -> str:
         return ""
 
 
+def _user_can_equipment(user) -> bool:
+    """Оборудование (ekipman) ozelligi bu kullaniciya acik mi?
+
+    KARAR (23.12.2026): ekipman SIMDILIK sadece RUSYA icin. Diger ulkelere
+    acilmasi planlanmiyor. Kural:
+      - superuser / staff  -> HER ZAMAN acik (IT/yonetim/test; country'leri bos
+        olabilir, onlardan bagimsiz gorur).
+      - digerleri          -> SADECE country == Russia (Россия/russia normalize).
+    Hem me_api UI flag'inde (can_equipment) hem yazma uclarinda (save/update/
+    delete/promo-clear) kullanilir, boylece API dogrudan cagrilsa da korunur.
+    Ileride cok ulkeye acilirsa bu tek fonksiyon gevsetilir."""
+    if not user or not getattr(user, "is_authenticated", False):
+        return False
+    if getattr(user, "is_superuser", False) or getattr(user, "is_staff", False):
+        return True
+    c = (getattr(user, "country", "") or "").strip().lower()
+    return c in ("russia", "россия", "rusya")
+
+
 def _user_country_filter(user):
     """Kullanicinin ulke kisitini TEK yerden coz.
 
@@ -2382,16 +2401,20 @@ def me_api(request):
         _cmode, _ccountries = _user_country_filter(request.user)
 
         # Оборудование (ekipman) erisimi: frontend butonu/bolumu bu flag'e gore
-        # gosterilir. Artik email whitelist DEGIL, 'Аптек Управление Данными'
-        # (PHARMACY) EKRAN yetkisine baglidir — o ekrani goren herkes ekipmani da
-        # yonetir. Hangi aptek'e islem yapabilecegi ayrica satir-guvenligiyle
-        # (medrep->kendi, TM->bolge) yazma uclarinda zorlanir. Superuser -> True.
-        _can_equipment = bool(getattr(request.user, "is_superuser", False))
-        if not _can_equipment:
+        # gosterilir. Iki sart birden:
+        #   1) 'Аптек Управление Данными' (PHARMACY) EKRAN yetkisi (ya da superuser)
+        #   2) ulke = Russia (KARAR 23.12.2026: ekipman simdilik sadece Rusya;
+        #      superuser/staff ulkeden bagimsiz gorur) — _user_can_equipment.
+        # Hangi aptek'e islem yapabilecegi ayrica satir-guvenligiyle (medrep->kendi,
+        # TM->bolge) yazma uclarinda zorlanir; yazma uclari da _user_can_equipment
+        # kontrol eder (API dogrudan cagrilsa da korunur).
+        _has_pharmacy_screen = bool(getattr(request.user, "is_superuser", False))
+        if not _has_pharmacy_screen:
             try:
-                _can_equipment = "PHARMACY" in set(screens or [])
+                _has_pharmacy_screen = "PHARMACY" in set(screens or [])
             except Exception:
-                _can_equipment = False
+                _has_pharmacy_screen = False
+        _can_equipment = _has_pharmacy_screen and _user_can_equipment(request.user)
 
         # Аптек/Врач sayfalari brand dropdown'unu bununla baslatir (VARSAYILAN,
         # kilit degil — kullanici elle degistirebilir). Sadece bilinen iki domain
@@ -5796,6 +5819,10 @@ def pharmacy_promo_clear_api(request):
     """
     from .models import PharmacyPromoCleared
 
+    # Ekipman SIMDILIK sadece Rusya (superuser/staff haric) — _user_can_equipment.
+    if not _user_can_equipment(request.user):
+        return Response({"error": "Оборудование доступно только для России."}, status=403)
+
     data = request.data or {}
     obj_id = data.get("id")
     if obj_id in (None, ""):
@@ -5875,6 +5902,10 @@ def pharmacy_equipment_save_api(request):
         promo_requires_imidzh, max_imidzh_for_promo, promo_has_placement,
         split_imidzh, join_imidzh, clean_placement,
     )
+
+    # Ekipman SIMDILIK sadece Rusya (superuser/staff haric) — _user_can_equipment.
+    if not _user_can_equipment(request.user):
+        return Response({"error": "Оборудование доступно только для России."}, status=403)
 
     obj_id = request.POST.get("id")
     promo = (request.POST.get("promo") or "").strip()
@@ -6022,6 +6053,10 @@ def pharmacy_equipment_delete_api(request):
     from .models import PharmacyEquipment
     from sales import blob_storage as _blob
 
+    # Ekipman SIMDILIK sadece Rusya (superuser/staff haric) — _user_can_equipment.
+    if not _user_can_equipment(request.user):
+        return Response({"error": "Оборудование доступно только для России."}, status=403)
+
     eq_id = request.data.get("equipment_id") if hasattr(request, "data") else None
     eq_id = eq_id or request.POST.get("equipment_id")
     if not eq_id:
@@ -6077,6 +6112,10 @@ def pharmacy_equipment_update_api(request):
         max_imidzh_for_promo, promo_has_placement, split_imidzh, join_imidzh,
         clean_placement,
     )
+
+    # Ekipman SIMDILIK sadece Rusya (superuser/staff haric) — _user_can_equipment.
+    if not _user_can_equipment(request.user):
+        return Response({"error": "Оборудование доступно только для России."}, status=403)
 
     eq_id = request.POST.get("equipment_id")
     if not eq_id:
