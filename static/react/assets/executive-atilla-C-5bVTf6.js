@@ -1,0 +1,1 @@
+import{t as e}from"./executive-managers-t9jQe6Vb.js";var t=e;export{t as component};
