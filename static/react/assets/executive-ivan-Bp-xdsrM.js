@@ -1,1 +1,0 @@
-import{n as e}from"./executive-managers-DjmmaguG.js";var t=e;export{t as component};
