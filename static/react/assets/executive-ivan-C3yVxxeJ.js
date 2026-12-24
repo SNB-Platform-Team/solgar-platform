@@ -1,0 +1,1 @@
+import{n as e}from"./executive-managers-Dwrf-AME.js";var t=e;export{t as component};

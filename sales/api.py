@@ -1740,6 +1740,8 @@ def sales_upload_options_api(request):
 @permission_classes([HasScreen("SALES_UPLOAD")])
 def sales_upload_preview_api(request):
     """Parse an uploaded chain sales Excel file and return parsed rows (stateless)."""
+    if _user_is_readonly(request.user):  # Rusya/Belarus disi medrep -> read-only
+        return Response({"error": "Только просмотр для вашей страны."}, status=403)
     from .models import ChainDefinition
     from .services import SalesUploadService, SalesParseError
 
@@ -1809,6 +1811,8 @@ def sales_upload_preview_api(request):
 @permission_classes([HasScreen("SALES_UPLOAD")])
 def sales_upload_save_api(request):
     """Save previously previewed sales rows sent back by the frontend."""
+    if _user_is_readonly(request.user):  # Rusya/Belarus disi medrep -> read-only
+        return Response({"error": "Только просмотр для вашей страны."}, status=403)
     from .services import SalesUploadService, ParsedRow, ParseResult
 
     data = request.data or {}
@@ -1878,6 +1882,8 @@ def distributor_upload_options_api(request):
 @permission_classes([HasScreen("DIST_UPLOAD")])
 def distributor_upload_preview_api(request):
     """Parse a distributor Excel file, return parsed rows as JSON (stateless)."""
+    if _user_is_readonly(request.user):  # Rusya/Belarus disi medrep -> read-only
+        return Response({"error": "Только просмотр для вашей страны."}, status=403)
     from .models import ChainDefinition
     from .services import DistributorUploadService, SalesParseError
 
@@ -1929,6 +1935,8 @@ def distributor_upload_preview_api(request):
 @permission_classes([HasScreen("DIST_UPLOAD")])
 def distributor_upload_save_api(request):
     """Save previously previewed distributor rows."""
+    if _user_is_readonly(request.user):  # Rusya/Belarus disi medrep -> read-only
+        return Response({"error": "Только просмотр для вашей страны."}, status=403)
     from .services import DistributorUploadService, ParsedRow, ParseResult
     from decimal import Decimal as _DL_Decimal
     from datetime import datetime as _dl_datetime
@@ -2249,6 +2257,42 @@ def _user_can_equipment(user) -> bool:
     return c in ("russia", "россия", "rusya")
 
 
+# Medreplerin TAM yetkili (ekle/sil/duzenle/yukle) oldugu ulkeler. Diger
+# ulkelerin medrepleri SADECE просмотр (read-only): filtre/arama/goruntuleme
+# acik, yazma kapali. Latin + Kiril yazimlar birlikte (employees.country'den
+# gelen deger ne olursa olsun eslesmesi icin). KARAR 24.12.2026: Russia +
+# Belarus. Ileride ulke eklemek icin SADECE bu listeyi genislet.
+_EDIT_COUNTRIES = (
+    "russia", "россия", "rusya",
+    "belarus", "беларусь", "белоруссия", "belorussia",
+)
+
+
+def _user_is_readonly(user) -> bool:
+    """Bu kullanici SADECE просмотр mu (yazma kapali)?
+
+    Kural (24.12.2026): yazma yetkisi Russia + Belarus medrepleri ile
+    yoneticilerde. Diger ulkelerin SAF MEDREP'leri read-only.
+      - superuser / staff / yonetici (PHARM_MGR ya da DOCTOR_MGR ekrani olan)
+        -> ASLA read-only (tam yetki; _is_row_restricted zaten bu ayrimi yapar).
+      - saf medrep + country _EDIT_COUNTRIES'te                 -> tam yetki.
+      - saf medrep + country _EDIT_COUNTRIES DISI (KZ/UZ/UA...)  -> read-only.
+    Hem me_api UI flag'lerinde (can_edit_pharmacy/can_edit_doctor) hem yazma
+    uclarinda kullanilir, boylece API dogrudan cagrilsa da korunur. Yonetici
+    ayrimi: PHARM_MGR VEYA DOCTOR_MGR ekranlarindan biri varsa yoneticidir
+    (ikisinden biri yeterli — saf medrep ikisine de sahip degildir)."""
+    if not user or not getattr(user, "is_authenticated", False):
+        return True  # guvenli taraf: oturumsuz -> yazamaz
+    # Yonetici/superuser/staff -> read-only degil. _is_row_restricted saf-medrep
+    # ayrimini yapar; her iki yonetici ekranini de kontrol et (biri yeterli).
+    if not _is_row_restricted(user, "PHARM_MGR"):
+        return False
+    if not _is_row_restricted(user, "DOCTOR_MGR"):
+        return False
+    c = (getattr(user, "country", "") or "").strip().lower()
+    return c not in _EDIT_COUNTRIES
+
+
 def _user_country_filter(user):
     """Kullanicinin ulke kisitini TEK yerden coz.
 
@@ -2464,6 +2508,13 @@ def me_api(request):
             "default_brand": _default_brand,
             # Карточка аптеки Регион/Город alanlari duzenlenebilir mi (UI flag).
             "can_edit_pharmacy_region": _cepr,
+            # Yazma yetkisi (UI flag): Rusya/Belarus disi SAF MEDREP -> False
+            # (sadece просмотр). Frontend ekle/sil/duzenle/kaydet butonlarini
+            # buna gore disable eder. Backend yazma uclari da ayni kurali zorlar
+            # (_user_is_readonly) — API dogrudan cagrilsa da korunur. Simdilik
+            # apteka ve doktor icin ayni deger; ileride ayrisabilsin diye ayri.
+            "can_edit_pharmacy": not _user_is_readonly(request.user),
+            "can_edit_doctor": not _user_is_readonly(request.user),
         })
     return Response({"authenticated": False})
 
@@ -2950,6 +3001,8 @@ def depo_upload_preview_api(request):
     Excel'i parse et, satirlari DistributorRecord'a batch_id + is_confirmed=False
     (taslak) olarak yaz. Ozet + ilk sayfa + batch_id + toplam dondur.
     """
+    if _user_is_readonly(request.user):  # Rusya/Belarus disi medrep -> read-only
+        return Response({"error": "Только просмотр для вашей страны."}, status=403)
     from .depo_upload_service import DepoUploadService
     from .models import DistributorRecord
     from datetime import datetime as _dt
@@ -3124,6 +3177,8 @@ def depo_upload_save_api(request):
     siler. Ayni distributor+donem zaten varsa tekrar yukleme ENGELLENIR.
     stock_sales_table'da ID eslesme YOK — duz INSERT.
     """
+    if _user_is_readonly(request.user):  # Rusya/Belarus disi medrep -> read-only
+        return Response({"error": "Только просмотр для вашей страны."}, status=403)
     from .models import DistributorRecord
     from django.db import connections, transaction as _txn
     import datetime as _d
@@ -3354,6 +3409,8 @@ def pharmacy_upload_preview_api(request):
     Eczane Excel onizleme: parse -> SalesRecord'a batch_id + is_confirmed=False.
     multipart: excel_file, chain_name, country, report_date, main_group
     """
+    if _user_is_readonly(request.user):  # Rusya/Belarus disi medrep -> read-only
+        return Response({"error": "Только просмотр для вашей страны."}, status=403)
     from .pharmacy_parser import PharmacyParser
     from .models import SalesRecord
     from decimal import Decimal as _Dec
@@ -3818,6 +3875,7 @@ def pharmacy_upload_save_api(request):
     pharm_id / product_id'yi referans tablolardan cozer ve
     solgar_tst.sales_pharmacy'ye (legacy) yazar. Basarili olunca taslaklari
     siler. sales_record ARTIK kalici veri degil, sadece onizleme tamponu.
+    Rusya/Belarus disi medrep -> sadece просмотр (read-only).
 
     ID eslesme kurallari (Olga/DBA):
       reader_id  = sales_address_group.id  (sales_reader = SALESREADER,
@@ -3828,6 +3886,8 @@ def pharmacy_upload_save_api(request):
                    product_type esit); yoksa 0
     Ayni sebeke+tarih zaten varsa tekrar yukleme ENGELLENIR.
     """
+    if _user_is_readonly(request.user):  # Rusya/Belarus disi medrep -> read-only
+        return Response({"error": "Только просмотр для вашей страны."}, status=403)
     from .models import SalesRecord
     from django.db import connections, transaction as _txn
     import datetime as _d
@@ -4161,6 +4221,8 @@ def _doctor_apply_fields(doc, data):
 @permission_classes([HasScreen("DOCTOR")])
 def doctor_create_api(request):
     """Yeni doktor ekle (doctor_data'ya INSERT)."""
+    if _user_is_readonly(request.user):  # Rusya/Belarus disi medrep -> read-only
+        return Response({"error": "Только просмотр для вашей страны."}, status=403)
     from .models import Doctor
     from django.utils import timezone
 
@@ -4186,6 +4248,8 @@ def doctor_create_api(request):
 @permission_classes([HasScreen("DOCTOR")])
 def doctor_update_api(request):
     """Mevcut doktoru guncelle (id ile, UPDATE)."""
+    if _user_is_readonly(request.user):  # Rusya/Belarus disi medrep -> read-only
+        return Response({"error": "Только просмотр для вашей страны."}, status=403)
     from .models import Doctor
 
     data = request.data or {}
@@ -4218,6 +4282,8 @@ def doctor_update_api(request):
 @permission_classes([HasScreen("DOCTOR")])
 def doctor_delete_api(request):
     """Doktoru sil. Soft delete (status=0) - guvenli, geri alinabilir."""
+    if _user_is_readonly(request.user):  # Rusya/Belarus disi medrep -> read-only
+        return Response({"error": "Только просмотр для вашей страны."}, status=403)
     from .models import Doctor
 
     data = request.data or {}
@@ -4810,6 +4876,11 @@ def pharmacy_create_api(request):
       force=true gelir; o zaman номер аптеки (pharmacy_no) zorunludur VE ayni
       adres icin essiz olmalidir (ayni adres + ayni no ikinci kez kaydedilemez).
     """
+    # Rusya/Belarus disi medrep -> sadece просмотр (read-only). API dogrudan
+    # cagrilsa da korunur. (_user_is_readonly)
+    if _user_is_readonly(request.user):
+        return Response({"error": "Только просмотр для вашей страны."}, status=403)
+
     from django.utils import timezone
 
     data = request.data or {}
@@ -4902,6 +4973,8 @@ def pharmacy_create_api(request):
 @permission_classes([HasScreen("PHARMACY")])
 def pharmacy_update_api(request):
     """Eczaneyi guncelle (brand + id)."""
+    if _user_is_readonly(request.user):  # Rusya/Belarus disi medrep -> read-only
+        return Response({"error": "Только просмотр для вашей страны."}, status=403)
     data = request.data or {}
     brand = (data.get("brand") or "SOLGAR").strip()
     obj_id = data.get("id")
@@ -4941,6 +5014,8 @@ def pharmacy_update_api(request):
 @permission_classes([HasScreen("PHARMACY")])
 def pharmacy_delete_api(request):
     """Eczaneyi sil (soft delete status=0)."""
+    if _user_is_readonly(request.user):  # Rusya/Belarus disi medrep -> read-only
+        return Response({"error": "Только просмотр для вашей страны."}, status=403)
     data = request.data or {}
     brand = (data.get("brand") or "SOLGAR").strip()
     obj_id = data.get("id")
@@ -6443,7 +6518,10 @@ def pharmacy_bulk_save_api(request):
 
     JSON body: {rows: [{brand, ...eczane1}, {brand, ...eczane2}, ...]}
     Yeni (id yok) -> INSERT, id varsa -> UPDATE.
+    Rusya/Belarus disi medrep -> sadece просмотр (read-only).
     """
+    if _user_is_readonly(request.user):  # Rusya/Belarus disi medrep -> read-only
+        return Response({"error": "Только просмотр для вашей страны."}, status=403)
     from django.utils import timezone
     from django.db import transaction
 
@@ -6508,7 +6586,10 @@ def doctor_bulk_save_api(request):
 
     JSON body: {rows: [{...doktor1}, {...doktor2}, ...]}
     Yeni kayit (id yok) -> INSERT, id varsa -> UPDATE.
+    Rusya/Belarus disi medrep -> sadece просмотр (read-only).
     """
+    if _user_is_readonly(request.user):  # Rusya/Belarus disi medrep -> read-only
+        return Response({"error": "Только просмотр для вашей страны."}, status=403)
     from .models import Doctor
     from django.utils import timezone
     from django.db import transaction
