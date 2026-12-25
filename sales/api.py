@@ -2271,24 +2271,27 @@ _EDIT_COUNTRIES = (
 def _user_is_readonly(user) -> bool:
     """Bu kullanici SADECE просмотр mu (yazma kapali)?
 
-    Kural (24.12.2026): yazma yetkisi Russia + Belarus medrepleri ile
-    yoneticilerde. Diger ulkelerin SAF MEDREP'leri read-only.
-      - superuser / staff / yonetici (PHARM_MGR ya da DOCTOR_MGR ekrani olan)
-        -> ASLA read-only (tam yetki; _is_row_restricted zaten bu ayrimi yapar).
-      - saf medrep + country _EDIT_COUNTRIES'te                 -> tam yetki.
-      - saf medrep + country _EDIT_COUNTRIES DISI (KZ/UZ/UA...)  -> read-only.
-    Hem me_api UI flag'lerinde (can_edit_pharmacy/can_edit_doctor) hem yazma
-    uclarinda kullanilir, boylece API dogrudan cagrilsa da korunur. Yonetici
-    ayrimi: PHARM_MGR VEYA DOCTOR_MGR ekranlarindan biri varsa yoneticidir
-    (ikisinden biri yeterli — saf medrep ikisine de sahip degildir)."""
+    Kural (25.12.2026): read-only SADECE AccessLevel adi tam "Medrep" olan
+    kullanicilarda, VE country Russia/Belarus DISI ise olur. Baska her access
+    level (orn. 'Ввод АС, ...' gibi yazma/yukleme ekranlari olanlar) -> TAM
+    yetki, ulkeden bagimsiz.
+      - superuser / staff                               -> ASLA read-only.
+      - access_level.name == "Medrep" + country _EDIT_COUNTRIES'te -> tam yetki.
+      - access_level.name == "Medrep" + country DISI (KZ/UZ/UA...) -> read-only.
+      - access_level.name != "Medrep" (herhangi baska level)       -> tam yetki.
+    NOT: "Medrep" sabit bir seed AccessLevel'dir (Rank 1; ekranlari HOME,
+    PHARMACY, DOCTOR, FAQ — yani sadece goruntuleme, yukleme/giris yok). Diger
+    level adlari ekran imzasindan uretilir; onlarin yazma ekrani vardir, bu
+    yuzden kisitlanmazlar. Hem me_api UI flag'lerinde hem yazma uclarinda
+    kullanilir -> API dogrudan cagrilsa da korunur."""
     if not user or not getattr(user, "is_authenticated", False):
         return True  # guvenli taraf: oturumsuz -> yazamaz
-    # Yonetici/superuser/staff -> read-only degil. _is_row_restricted saf-medrep
-    # ayrimini yapar; her iki yonetici ekranini de kontrol et (biri yeterli).
-    if not _is_row_restricted(user, "PHARM_MGR"):
+    if getattr(user, "is_superuser", False) or getattr(user, "is_staff", False):
         return False
-    if not _is_row_restricted(user, "DOCTOR_MGR"):
-        return False
+    level = getattr(user, "access_level", None)
+    level_name = (getattr(level, "name", "") or "").strip().lower()
+    if level_name != "medrep":
+        return False  # Medrep degil (yazma ekranli level) -> tam yetki
     c = (getattr(user, "country", "") or "").strip().lower()
     return c not in _EDIT_COUNTRIES
 
