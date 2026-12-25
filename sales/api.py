@@ -445,8 +445,11 @@ def pharmacy_api(request):
     # panel kaldirmak tek basina yetmez, API dogrudan cagrilabilir. Eslesme
     # yoksa bos liste (guvenli taraf). Apteka tablosunda temsilci kolonu
     # 'marketing_staff'.
+    # Medrep-adi (marketing_staff) kisiti SADECE gercek medrep'e. Territory
+    # manager medrep DEGILDIR (kendi adina apteka yok -> liste BOSALIYORDU);
+    # TM zaten asagida ULKE + BOLGE ile sinirlanir. 25.12.2026: TM -> atla.
     user = getattr(request, "user", None)
-    if _is_row_restricted(user, "PHARM_MGR"):
+    if _is_row_restricted(user, "PHARM_MGR") and not _tm_is_territory_manager(user):
         name = ""
         try:
             name = _medrep_name_from_email(getattr(user, "email", "") or "")
@@ -470,12 +473,13 @@ def pharmacy_api(request):
     #   set(...) -> yalniz bu region'lar -> region_in.
     #   set()    -> kapsam yok -> region_in=[] -> hicbir satir (guvenli taraf).
     # Kisit SERVER tarafinda: API dogrudan cagrilsa da gecerli. is_staff zaten
-    # None aldigi icin yonetici/superuser etkilenmez; sadece gercek TM daralir.
+    # None aldigi icin yonetici/superuser etkilenmez.
+    # 25.12.2026 KARAR: TM apteka LISTESINDE kendi ulkesinin TUM aptekalarini
+    # gorur — bolge (region) kisiti UYGULANMAZ (ulke kisiti _country_kw yeterli).
+    # Ornegin Kazakhstan TM -> butun Kazakhstan aptekalari. (TM dashboard ve
+    # yazma yetkisi kendi _tm_scope_regions kapsamini ayri kullanmaya devam eder;
+    # burada SADECE goruntuleme kapsamini ulke seviyesine aciyoruz.)
     _tm_kw = {}
-    if _tm_is_territory_manager(user):
-        _tm_scope = _tm_scope_regions(user)
-        if _tm_scope is not None:
-            _tm_kw["region_in"] = list(_tm_scope)
 
     # POS-class (оборудование class) filtresi — coklu, OR mantigi. Frontend
     # virgulle ayrilmis gonderir (pos_class=Стойка,Корнер). Secilen class'lardan
@@ -709,8 +713,11 @@ def pharmacy_export_api(request):
     _promo_normal = [p for p in _promo_raw if p != PROMO_UPDATED_LABEL]
     filters["promo"] = ""
 
+    # Medrep-adi (marketing_staff) kisiti SADECE gercek medrep'e. Territory
+    # manager medrep DEGILDIR (kendi adina apteka yok -> liste BOSALIYORDU);
+    # TM zaten asagida ULKE + BOLGE ile sinirlanir. 25.12.2026: TM -> atla.
     user = getattr(request, "user", None)
-    if _is_row_restricted(user, "PHARM_MGR"):
+    if _is_row_restricted(user, "PHARM_MGR") and not _tm_is_territory_manager(user):
         name = ""
         try:
             name = _medrep_name_from_email(getattr(user, "email", "") or "")
@@ -720,17 +727,15 @@ def pharmacy_export_api(request):
 
     # Excel export, tablodaki (pharmacy_api) ile AYNI satir-guvenligini
     # uygulamali — yoksa TM/ulke-kisitli kullanici 'Скачать' ile tum veriyi
-    # cekebilir. Ulke kisiti (coklu) + TM kapsam (region) kisiti:
+    # cekebilir. Ulke kisiti (coklu). 25.12.2026: TM icin bolge (region) kisiti
+    # UYGULANMAZ — TM kendi ulkesinin TUM aptekalarini gorur (yukaridaki ana
+    # liste ile ayni kural).
     _cmode, _ccountries = _user_country_filter(user)
     _sec_kw = {}
     if _cmode == "only":
         _sec_kw["country_in"] = _ccountries
     elif _cmode == "except":
         _sec_kw["country_not_in"] = _ccountries
-    if _tm_is_territory_manager(user):
-        _tm_scope = _tm_scope_regions(user)
-        if _tm_scope is not None:
-            _sec_kw["region_in"] = list(_tm_scope)
 
     # оборудование girilmis eczanelerin legacy pharmacy_id kumesi (hem 'UPDATED'
     # satir etiketi hem de UPDATED filtresi icin).
@@ -895,8 +900,10 @@ def doctor_api(request):
     # is_staff=False olsa da DOCTOR_MGR ekrani varsa hepsini gormeli. Kisit
     # SERVER tarafinda zorunlu — frontend panelini kaldirmak tek basina yetmez,
     # API dogrudan cagrilabilir. Eslesme yoksa bos liste (guvenli taraf).
+    # Medrep-adi kisiti SADECE gercek medrep'e. TM medrep degil -> atla
+    # (TM ulke+bolge ile zaten sinirli; aksi halde doktor listesi bosaliyordu).
     user = getattr(request, "user", None)
-    if _is_row_restricted(user, "DOCTOR_MGR"):
+    if _is_row_restricted(user, "DOCTOR_MGR") and not _tm_is_territory_manager(user):
         name = ""
         try:
             name = _medrep_name_from_email(getattr(user, "email", "") or "")
@@ -957,14 +964,25 @@ def doctor_export_api(request):
     ]
     filters = {k: (request.GET.get(k) or "").strip() for k in dkeys}
 
+    # Medrep-adi kisiti SADECE gercek medrep'e. TM medrep degil (kendi adina
+    # doktor yok -> liste bosaliyordu); TM zaten ulke+bolge ile sinirlanir.
     user = getattr(request, "user", None)
-    if _is_row_restricted(user, "DOCTOR_MGR"):
+    if _is_row_restricted(user, "DOCTOR_MGR") and not _tm_is_territory_manager(user):
         name = ""
         try:
             name = _medrep_name_from_email(getattr(user, "email", "") or "")
         except Exception:
             name = ""
         filters["medrep"] = name or "\x00__no_medrep_match__"
+
+    # Kullanici-bazli ulke kisiti (export de ana liste ile ayni kapsamda olsun;
+    # TM -> kendi ulkesinin tum doktorlari). 25.12.2026.
+    _cmode, _ccountries = _user_country_filter(user)
+    _country_kw = {}
+    if _cmode == "only":
+        _country_kw["country_in"] = _ccountries
+    elif _cmode == "except":
+        _country_kw["country_not_in"] = _ccountries
 
     col_keys = [c[0] for c in _DOCTOR_API_COLUMNS]
     col_labels = [c[1] for c in _DOCTOR_API_COLUMNS]
@@ -973,7 +991,7 @@ def doctor_export_api(request):
         page = 1
         while True:
             result = service.query(brand=brand, search=search, page=page,
-                                   **filters)
+                                   **_country_kw, **filters)
             for rec in result["records"]:
                 rows.append([_json_safe(getattr(rec, k, "")) for k in col_keys])
             if not result.get("has_next"):
@@ -2039,8 +2057,21 @@ def pharmacy_filter_options_api(request):
             options = []
         return Response({"level": level, "options": list(options)})
 
+    # Мед. представитель listesi kullanicinin ULKE kisitina gore daralir:
+    # ulke-kisitli kullanici (orn. territory_manager_kazakhstan -> only
+    # Kazakhstan) SADECE kendi ulkesinin medrep'lerini gorur; kisitsiz
+    # (staff/admin) hepsini gorur (25.12.2026). _user_country_filter tek
+    # kaynaktir. _distinct tek ulke string'i aldigindan: mode 'only' + TEK
+    # ulke ise o ulke; coklu/except/all ise bos (hepsi) -> dropdown'da ulke
+    # secimi olmayan tek-ulke kullanicilarda dar, digerlerinde genis kalir.
+    _cmode, _ccountries = _user_country_filter(request.user)
+    _ms_country = (_ccountries[0] if (_cmode == "only" and len(_ccountries) == 1)
+                  else "")
+
     # Level'siz tam liste: en agir kisim (6 distinct), cache'le (15 dk).
-    cache_key = f"pharm_filter_opts_{brand}_{country}"
+    # Cache key'e _ms_country da girmeli: aksi halde bir kullanicinin daraltilmis
+    # medrep listesi baska kullaniciya cache'ten donebilir.
+    cache_key = f"pharm_filter_opts_{brand}_{country}_ms{_ms_country}"
     cached = cache.get(cache_key)
     if cached is not None:
         return Response(cached)
@@ -2063,7 +2094,7 @@ def pharmacy_filter_options_api(request):
         # promos: eski PROMO degerleri (стойка/баннер/...) + 'UPDATED'. UPDATED,
         # оборудование girilmis eczaneleri filtrelemek icin eklenir (en basta).
         "promos": [PROMO_UPDATED_LABEL] + _safe(repo.promos, brand),
-        "marketing_staff": _safe(repo.marketing_staff, brand),
+        "marketing_staff": _safe(repo.marketing_staff, brand, country=_ms_country),
         "assortiments": _safe(repo.assortiments, brand),
         "skus": _safe(repo.skus, brand),
         "statuses": _safe(repo.pharmacy_statuses, brand, country=country),
@@ -2138,8 +2169,17 @@ def doctor_filter_options_api(request):
             options = []
         return Response({"level": level, "options": list(options)})
 
-    # Level'siz tam liste: cache'le (15 dk).
-    cached = cache.get("doctor_filter_opts")
+    # Мед. представитель listesi kullanicinin ulke kisitina gore daralir
+    # (eczane tarafiyla ayni kural): tek-ulke kisitli kullanici (orn.
+    # territory_manager_kazakhstan) sadece kendi ulkesinin medrep'lerini gorur.
+    _cmode, _ccountries = _user_country_filter(request.user)
+    _ms_country = (_ccountries[0] if (_cmode == "only" and len(_ccountries) == 1)
+                  else "")
+
+    # Level'siz tam liste: cache'le (15 dk). Cache key'e _ms_country girmeli,
+    # yoksa daraltilmis liste baska kullaniciya cache'ten doner.
+    cache_key = f"doctor_filter_opts_ms{_ms_country}"
+    cached = cache.get(cache_key)
     if cached is not None:
         return Response(cached)
 
@@ -2156,7 +2196,7 @@ def doctor_filter_options_api(request):
         "countries": _safe(repo.countries),
         "specialties": _safe(repo.specialties),
         "unified_specialties": _safe(repo.unified_specialties),
-        "medreps": _safe(repo.medreps),
+        "medreps": _safe(repo.medreps, country=_ms_country),
         "clinics": _safe(repo.clinic_names),
         # Активность (Актив / Не Актив / Закрыта) — Olga: Врачи Управление
         # данными filtre grubuna eklendi (eczane ile ayni). activeness distinct.
@@ -2167,7 +2207,7 @@ def doctor_filter_options_api(request):
         "cities": _safe(repo.cities),
         "metros": _safe(repo.metros),
     }
-    cache.set("doctor_filter_opts", result, 900)
+    cache.set(cache_key, result, 900)
     return Response(result)
 
 # ==================== Current user (auth check) API ====================
@@ -2738,6 +2778,18 @@ def country_options_api(request):
         return Response({
             "countries": all_countries,
             "locked": False,
+            "user_country": user_country,
+            "is_staff": is_staff,
+        })
+
+    # Territory manager (ulke ekli varyantlar dahil) -> kendi ulkesine KILITLI
+    # (25.12.2026). TM kendi ulkesinin tum verisini gorur ama Страна'yi
+    # degistiremez; tablo filtresinde ulke sabit kalir. is_staff olan TM zaten
+    # yukarida "all" ile cikti; buraya sadece ulke-kisitli gercek TM gelir.
+    if _tm_is_territory_manager(user) and user_country:
+        return Response({
+            "countries": [user_country],
+            "locked": True,
             "user_country": user_country,
             "is_staff": is_staff,
         })
