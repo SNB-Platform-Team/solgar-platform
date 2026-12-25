@@ -2434,8 +2434,14 @@ def me_api(request):
         # onlara ФИО gonderilmez, medrep'i SERBEST secerler (Olga: Нечаева
         # territoryal menecer, kendi FIO'su kilitleniyordu — secebilmeli).
         # Sadece gercek medrep (PHARM_MGR'a gore satir-kisitli) icin doldurulur.
+        # Sadece GERCEK medrep icin ФИО doldurulur (frontend Мед.представитель
+        # dropdown'ini ona kilitler). Territory manager (ulke ekli varyantlar
+        # dahil, orn. territory_manager_kazakhstan) PHARM_MGR "Обзор" ekranina
+        # sahip OLMASA bile medrep DEGILDIR: medrep'i serbest secmeli, bu yuzden
+        # TM ise medrep_name BOS birakilir (25.12.2026). Ayrim artik yalniz
+        # _is_row_restricted'a degil, _tm_is_territory_manager'a da bagli.
         medrep_name = ""
-        if _is_row_restricted(request.user, "PHARM_MGR"):
+        if _is_row_restricted(request.user, "PHARM_MGR") and not _tm_is_territory_manager(request.user):
             try:
                 medrep_name = _medrep_name_from_email(
                     getattr(request.user, "email", "") or ""
@@ -7557,10 +7563,15 @@ def security_dashboard_api(request):
 # ============================================================================
 
 def _tm_is_territory_manager(user) -> bool:
-    """access_level.name (buyuk/kucuk duyarsiz) 'territory_manager' mi?"""
+    """access_level.name (buyuk/kucuk duyarsiz) territory manager mi?
+
+    'territory_manager' ya da ulke ekli varyantlari ('territory_manager_kazakhstan',
+    'territory_manager_russia', ...) hepsi TM sayilir (25.12.2026). Boylece
+    ulke-bazli TM rolleri de Аптек/Врач sayfalarinda Мед.представитель ve
+    Регион/Город alanlarini serbest secebilir (medrep gibi kilitlenmez)."""
     level = getattr(user, "access_level", None)
     name = (getattr(level, "name", "") or "").strip().lower()
-    return name == "territory_manager"
+    return name == "territory_manager" or name.startswith("territory_manager_")
 
 
 def _tm_scope_regions(user):
