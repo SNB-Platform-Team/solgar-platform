@@ -1,0 +1,1 @@
+import{v as e}from"./index-6lRCRA-q.js";var t=e;export{t as component};
