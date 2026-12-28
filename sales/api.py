@@ -4877,8 +4877,28 @@ def _pharmacy_duplicate_qs(Model, group_company, street, homenumber,
         return " ".join(words)
 
     def _norm_house(txt):
+        """Bina no'yu yazim farklarindan bagimsiz hale getir.
+        '24А строение 1' ve '24Ас1' ayni binadir ama farkli yazilir; Yandex
+        kimi kaydi acik ('строение 1'), kimini kisa ('с1') dondurur. Once
+        bina-ek kelimelerini TEK harfe indir (строение/стр->с, корпус/корп->к,
+        дом->д, владение->вл, литера->лит, помещение->пом), sonra bosluk ve
+        noktalama temizle. Boylece '24астроение1' -> '24ас1' = '24ас1'."""
         t = (str(txt) if txt is not None else "").lower()
-        return re.sub(r"\s+", "", t.replace(".", "").replace(",", "")).strip()
+        t = t.replace(".", " ").replace(",", " ")
+        t = re.sub(r"\s+", " ", t).strip()
+        # Uzun bina-ek kelimelerini kisa standart harfe indir (kelime sinirinda).
+        _repl = [
+            (r"\bстроение\b", "с"), (r"\bстр\b", "с"),
+            (r"\bкорпус\b", "к"), (r"\bкорп\b", "к"), (r"\bкор\b", "к"),
+            (r"\bдом\b", "д"),
+            (r"\bвладение\b", "вл"), (r"\bвлад\b", "вл"),
+            (r"\bлитера\b", "лит"), (r"\bлит\b", "лит"),
+            (r"\bпомещение\b", "пом"), (r"\bпом\b", "пом"),
+        ]
+        for pat, rep in _repl:
+            t = re.sub(pat, rep, t)
+        # Tum bosluklari sil: '24 а с 1' -> '24ас1'
+        return re.sub(r"\s+", "", t).strip()
 
     def _f(v):
         try:
@@ -4894,14 +4914,17 @@ def _pharmacy_duplicate_qs(Model, group_company, street, homenumber,
         return None
 
     tol = 0.001
-    # DB tarafinda aday kumeyi group + bina no ile daralt (street birebir
-    # tutmadigi icin DB'de street filtresi YAPILMAZ; koordinat+normalize street
-    # Python'da kiyaslanir). Aday kume genelde cok kucuk.
+    # DB tarafinda aday kumeyi SADECE group + koordinat-var ile daralt. street
+    # VE homenumber birebir tutmadigi icin (farkli yazimlar) DB'de bunlara gore
+    # filtre YAPILMAZ; ikisi de Python'da NORMALIZE edilerek kiyaslanir. Aday
+    # kume group_company bazinda kucuk kalir. (25->28.12.2026: eskiden
+    # homenumber birebir filtreleniyordu, '24А строение 1' vs '24Ас1' gibi ayni
+    # binanin farkli yazimlarini kacirip mukerrer eczane girilmesine izin
+    # veriyordu — artik homenumber de normalize karsilastiriliyor.)
     qs = (
         Model.objects.using("refdb")
         .filter(status=1)
         .filter(group_company=group_company)
-        .filter(homenumber=homenumber)
         .filter(point_y__isnull=False, point_x__isnull=False)
     )
 
