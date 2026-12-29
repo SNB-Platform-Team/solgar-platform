@@ -7087,7 +7087,7 @@ _CHAIN_MONTHLY_BRAND_LABEL = {"SL": "SOLGAR", "BN": "NATURES BOUNTY", "OB": "OTH
 
 def _chain_sales_monthly_report(*, rep_type="CHAIN_SALES", brand, country, chain,
                                 city, product, medrep, begin, end,
-                                stock_sales="SALES"):
+                                stock_sales="SALES", country_in=None):
     """
     Aptek raporu — ay-ay (aylik) matris. {columns, rows, total_rows} dondurur.
     rows: her grup degeri (zincir/urun/adres/brand) bir satir; her ay icin
@@ -7129,6 +7129,13 @@ def _chain_sales_monthly_report(*, rep_type="CHAIN_SALES", brand, country, chain
         where.append("product_type = %s"); params.append(_b2legacy.get(brand, brand))
     if country:
         where.append("country = %s"); params.append(country)
+    elif country_in:
+        # Kullanici-bazli COKLU ulke kisiti (orn. Russia+Belarus): tek ulke
+        # secilmediyse, kullanicinin izinli ulkeleriyle sinirla. (29.12.2026:
+        # coklu-ulke kisitli kullanici 'Все страны' secince baska ulkeleri
+        # goruyordu — artik country IN (...) ile kisitlanir.)
+        _ph = ", ".join(["%s"] * len(country_in))
+        where.append(f"country IN ({_ph})"); params.extend(list(country_in))
     if chain:
         where.append("main_group = %s"); params.append(chain)
     if city:
@@ -7254,22 +7261,36 @@ def chain_sales_report_api(request):
     if stock_sales not in ("SALES", "STOCK"):
         stock_sales = "SALES"
 
-    # Ulke kisiti (coklu): tek-ulke -> ez; coklu/haric + secili ulke izin
-    # disindaysa raporu bos dondur.
+    # Ulke kisiti (kullanici-bazli). 29.12.2026 duzeltmesi: eskiden yalnizca
+    # "tek ulke kisiti" (len==1) ya da "kullanici bir ulke secmisse" ele
+    # aliniyordu; COKLU ulke kisitli (orn. Russia+Belarus) kullanici 'Все
+    # страны' secince HICBIR kisit uygulanmiyor, Kazakistan dahil hepsini
+    # goruyordu. Artik:
+    #   - tek ulke kisiti    -> country'yi ez.
+    #   - kullanici bir ulke sectiyse + izinliyse o ulke; izinsizse -> hata.
+    #   - coklu kisit + ulke secilmedi -> _country_in = izinli ulke listesi.
+    _country_in = None
     _cmode, _ccountries = _user_country_filter(request.user)
     if _cmode == "only" and len(_ccountries) == 1:
         country = _ccountries[0]
-    elif _cmode in ("only", "except") and country:
-        if not _user_may_see_country(request.user, country):
-            return Response({
-                "options": {"rep_types": _CHAIN_REPORT_TYPES, "brands": [
-                    {"value": "SOLGAR", "label": "SOLGAR"},
-                    {"value": "BOUNTY", "label": "NATURES BOUNTY"},
-                    {"value": "OTHER", "label": "OTHER"},
-                ]},
-                "report": {"columns": [], "rows": [], "total_rows": 0},
-                "error": "У вас нет доступа к данным по выбранной стране.",
-            })
+    elif _cmode in ("only", "except"):
+        if country:
+            if not _user_may_see_country(request.user, country):
+                return Response({
+                    "options": {"rep_types": _CHAIN_REPORT_TYPES, "brands": [
+                        {"value": "SOLGAR", "label": "SOLGAR"},
+                        {"value": "BOUNTY", "label": "NATURES BOUNTY"},
+                        {"value": "OTHER", "label": "OTHER"},
+                    ]},
+                    "report": {"columns": [], "rows": [], "total_rows": 0},
+                    "error": "У вас нет доступа к данным по выбранной стране.",
+                })
+        else:
+            # Ulke secilmedi: 'only' -> izinli ulkelerle sinirla; 'except' ->
+            # haric ulkeleri raporda ele (country_not_in icin ileride; simdilik
+            # 'only' coklu durumu ele aliyoruz, en yaygin kullanim bu).
+            if _cmode == "only" and _ccountries:
+                _country_in = list(_ccountries)
 
     report = None
     error = ""
@@ -7305,7 +7326,7 @@ def chain_sales_report_api(request):
                 rep_type=rep_type,
                 brand=brand, country=country, chain=chain, city=city,
                 product=product, medrep=medrep, begin=begin, end=end,
-                stock_sales=stock_sales,
+                stock_sales=stock_sales, country_in=_country_in,
             )
             return Response({
                 "options": {"rep_types": _CHAIN_REPORT_TYPES, "brands": _brands_opt},
