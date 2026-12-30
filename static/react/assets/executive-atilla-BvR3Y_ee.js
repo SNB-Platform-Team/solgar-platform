@@ -1,0 +1,1 @@
+import{t as e}from"./executive-managers-CSTc-E1x.js";var t=e;export{t as component};

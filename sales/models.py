@@ -632,6 +632,11 @@ class GeocodeSettings(models.Model):
     # 2GIS Geocoder — Rusya DISI ulkeler (Ukrayna haric) icin. Anahtar yoneticiden
     # alindi (Kazakistan + diger CIS ulkeleri). Docs: docs.2gis.com/api/search/geocoder
     twogis_key = models.CharField("2GIS Key", max_length=255, blank=True)
+    # Google Geocoding API — UKRAYNA icin (Yandex/2GIS orayi kapsamiyor). SUNUCU
+    # tarafi anahtari; Google Cloud'da IP-kisitli (NAT cikis IP: 20.91.202.120).
+    # Tarayici tarafi harita anahtari AYRIDIR (settings/env GOOGLE_MAPS_JS_KEY,
+    # fortemira.ru/.org host-kisitli) ve burada TUTULMAZ.
+    google_key = models.CharField("Google Geocoding Key", max_length=255, blank=True)
     is_active = models.BooleanField("Активен", default=True)
     updated_at = models.DateTimeField("Обновлено", auto_now=True)
 

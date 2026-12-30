@@ -4408,7 +4408,7 @@ def doctor_geocode_api(request):
     if not address:
         return Response({"error": "Адрес пустой."}, status=400)
     # Ulke (frontend formdaki Страна). Provider secimi buna gore: Rusya -> mevcut
-    # (DaData/Yandex), Ukrayna -> Yandex, DIGER ulkeler (Kazakistan vb.) -> 2GIS.
+    # (DaData/Yandex), Ukrayna -> Google, DIGER ulkeler (Kazakistan vb.) -> 2GIS.
     country = (data.get("country") or "").strip()
 
     cfg = GeocodeSettings.current()
@@ -4421,9 +4421,13 @@ def doctor_geocode_api(request):
         "building_type": "", "error": "",
     }
 
-    # Ulke-bazli provider yonlendirmesi (yoneticinin karari: Rusya disi, Ukrayna
-    # haric, 2GIS). country bos gelirse mevcut global provider kullanilir (geriye
-    # donuk uyum). 2GIS anahtari yoksa _geocode_2gis hata doner.
+    # Ulke-bazli provider yonlendirmesi (yoneticinin karari):
+    #   Rusya                       -> mevcut (DaData/Yandex)
+    #   Ukrayna                     -> Google (Yandex/2GIS orayi kapsamiyor;
+    #                                  30.12.2026 Yandex'ten Google'a cevrildi)
+    #   Diger (Kazakistan + CIS)    -> 2GIS
+    # country bos gelirse mevcut global provider kullanilir (geriye donuk uyum).
+    # Ilgili anahtar yoksa ilgili _geocode_* hata doner.
     cu = country.lower()
     is_russia = cu in ("russia", "россия", "rusya", "")
     is_ukraine = cu in ("ukraine", "украина", "ukrayna")
@@ -4431,8 +4435,8 @@ def doctor_geocode_api(request):
     try:
         if country and not is_russia:
             if is_ukraine:
-                # 2GIS Ukrayna'yi kapsamiyor -> Yandex (bos ise DaData'ya dusme).
-                out = _geocode_yandex(address, out)
+                # Ukrayna -> Google Geocoding (sunucu tarafi, IP-kisitli anahtar).
+                out = _geocode_google(address, out)
             else:
                 # Kazakistan + diger CIS ulkeleri -> 2GIS.
                 out = _geocode_2gis(address, out)
@@ -4698,6 +4702,112 @@ def _geocode_2gis(address, out):
             out["full_address"] = it.get("full_name") or ""
     except (KeyError, IndexError, ValueError, TypeError):
         out["error"] = "Не удалось разобрать ответ 2GIS."
+    return out
+
+
+def _geocode_google(address, out):
+    """Google Geocoding API — UKRAYNA icin (Yandex/2GIS orayi kapsamiyor).
+
+    Sunucu tarafi cagri; anahtar GeocodeSettings.google_key (ya da env
+    GOOGLE_GEOCODE_KEY). Google Cloud'da IP-kisitli oldugundan sadece sunucunun
+    NAT cikis IP'sinden (20.91.202.120) calisir; lokalden test edilemez.
+
+    Cikti ayni 'out' formatina cevrilir (DaData/Yandex/2GIS ile birebir ayni
+    anahtarlar), boylece frontend tek bir cevap sekli gorur.
+    Docs: https://developers.google.com/maps/documentation/geocoding
+    Endpoint: GET https://maps.googleapis.com/maps/api/geocode/json
+      address=<adres>, key=<anahtar>, language=ru
+    Yanit: status=="OK", results[0] -> geometry.location{lat,lng},
+      formatted_address, address_components[{long_name, types[]}].
+    """
+    import os
+    import requests
+    from .models import GeocodeSettings
+
+    cfg = GeocodeSettings.current()
+    key = (cfg.google_key if cfg else "") or os.environ.get("GOOGLE_GEOCODE_KEY", "")
+    if not key:
+        out["error"] = "Google ключ не настроен."
+        return out
+
+    resp = requests.get(
+        "https://maps.googleapis.com/maps/api/geocode/json",
+        params={"address": address, "key": key, "language": "ru"},
+        timeout=10,
+    )
+    if resp.status_code != 200:
+        out["error"] = f"Google error {resp.status_code}"
+        return out
+
+    try:
+        j = resp.json()
+        status = j.get("status")
+        results = j.get("results") or []
+        if status != "OK" or not results:
+            # ZERO_RESULTS, REQUEST_DENIED (IP/anahtar), OVER_QUERY_LIMIT (kota)...
+            _msg = j.get("error_message") or status or "Адрес не найден."
+            out["error"] = f"Google: {_msg}"
+            return out
+        r = results[0]
+
+        # Koordinat: geometry.location{lat,lng}. (Diger provider'larla ayni:
+        # point_x=lon/lng, point_y=lat.)
+        loc = ((r.get("geometry") or {}).get("location") or {})
+        if loc.get("lng") is not None:
+            out["point_x"] = str(loc.get("lng"))
+        if loc.get("lat") is not None:
+            out["point_y"] = str(loc.get("lat"))
+
+        # Nesne tipi (ilk type). street_address / premise / route ...
+        _types0 = r.get("types") or []
+        out["building_type"] = _types0[0] if _types0 else ""
+
+        # address_components: her biri {long_name, short_name, types[]}.
+        # Google type -> bizim alan eslesmesi:
+        #   country                         -> country_code (short_name = ISO)
+        #   administrative_area_level_1     -> administrative_area_name (область)
+        #   administrative_area_level_2 /
+        #     sublocality / locality        -> sub_administrative_area_name, city
+        #   locality                        -> city
+        #   route                           -> street
+        #   street_number                   -> home_number
+        _city = ""
+        for comp in (r.get("address_components") or []):
+            ctypes = comp.get("types") or []
+            long_name = comp.get("long_name") or ""
+            short_name = comp.get("short_name") or ""
+            if not long_name:
+                continue
+            if "country" in ctypes:
+                out["country_code"] = short_name or long_name
+            elif "administrative_area_level_1" in ctypes:
+                out["administrative_area_name"] = long_name
+            elif "locality" in ctypes:
+                out["city"] = long_name
+                _city = long_name
+                if not out.get("sub_administrative_area_name"):
+                    out["sub_administrative_area_name"] = long_name
+            elif ("administrative_area_level_2" in ctypes
+                  or "sublocality" in ctypes
+                  or "sublocality_level_1" in ctypes):
+                if not out.get("sub_administrative_area_name"):
+                    out["sub_administrative_area_name"] = long_name
+            elif "route" in ctypes:
+                out["street"] = long_name
+            elif "street_number" in ctypes:
+                out["home_number"] = long_name
+
+        # locality bulunamadiysa city'yi sub_administrative'den doldur.
+        if not out.get("city") and out.get("sub_administrative_area_name"):
+            out["city"] = out["sub_administrative_area_name"]
+
+        # Полный адрес: Google formatted_address dogrudan kullanilabilir.
+        out["full_address"] = r.get("formatted_address") or ""
+        if not out["full_address"] and out.get("street"):
+            _parts = [p for p in (_city, out.get("street"), out.get("home_number")) if p]
+            out["full_address"] = ", ".join(_parts)
+    except (KeyError, IndexError, ValueError, TypeError):
+        out["error"] = "Не удалось разобрать ответ Google."
     return out
 
 
