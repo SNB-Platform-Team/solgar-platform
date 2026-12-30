@@ -162,6 +162,10 @@ def login_view(request: HttpRequest) -> HttpResponse:
 
         # Basarili: bu kullanici+IP sayaclarini temizle.
         ratelimit.reset(request, username)
+        # Giris kaynagi: sifreyle giris. Sinyal (signals.log_login) bunu
+        # LoginLog.login_source'a yazar.
+        from .models import LoginLog
+        request._login_source = LoginLog.LoginSource.PASSWORD
         login(request, user)
         return redirect("accounts:home")
 
@@ -273,6 +277,9 @@ def azure_callback_view(request: HttpRequest) -> HttpResponse:
         messages.error(request, "This account is disabled.")
         return redirect("accounts:login")
 
+    # Giris kaynagi: Microsoft (Azure AD SSO). Sinyal bunu LoginLog'a yazar.
+    from .models import LoginLog
+    request._login_source = LoginLog.LoginSource.AZURE
     login(request, user)
     return redirect("accounts:home")
 

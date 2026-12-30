@@ -127,6 +127,21 @@ class User(AbstractUser):
         help_text="Disabled users cannot sign in.",
     )
 
+    # --- Iki faktorlu dogrulama (TOTP) -------------------------------------
+    # 30.12.2026: admin paneli girisi icin ikinci faktor. TOTP (Google
+    # Authenticator / Microsoft Authenticator uyumlu). totp_enabled True ise
+    # /admin/login/ sifre dogru olsa bile 6 haneli kod ister. Secret base32'dir
+    # ve yalniz sunucuda tutulur; QR ile cihaza aktarilir. SSO (Microsoft)
+    # girisi 2FA'yi Azure tarafinda yaptigi icin bu katmani atlar.
+    totp_secret = models.CharField(
+        "TOTP secret (base32)", max_length=64, blank=True, default="",
+        help_text="pyotp base32 secret. Bos = 2FA kurulmamis.",
+    )
+    totp_enabled = models.BooleanField(
+        "2FA (TOTP) включена", default=False,
+        help_text="Включено = при входе в админку требуется код из приложения.",
+    )
+
     created_at = models.DateTimeField("Created at", auto_now_add=True)
     updated_at = models.DateTimeField("Updated at", auto_now=True)
 
@@ -150,6 +165,16 @@ class LoginLog(models.Model):
         LOGOUT = "LOGOUT", "Выход"
         LOGIN_FAILED = "FAILED", "Неудачный вход"
 
+    class LoginSource(models.TextChoices):
+        """Girisin geldigi yol. 30.12.2026: admin panelde Microsoft (Azure SSO)
+        girisini sifreyle (username/password) girisinden ayirabilmek icin
+        eklendi. Eski kayitlar ve kaynagi bilinmeyen girisler UNKNOWN kalir."""
+
+        PASSWORD = "PASSWORD", "Пароль"            # username + sifre (/login/)
+        AZURE = "AZURE", "Microsoft (SSO)"         # Azure AD / Microsoft SSO
+        ADMIN = "ADMIN", "Админка (пароль)"        # Django admin /admin/login/
+        UNKNOWN = "UNKNOWN", "Неизвестно"          # eski/belirsiz
+
     # Basarisiz girislerde dogru kullanici bilinmeyebilir (yanlis kullanici
     # adi girildiginde user=None). Bu yuzden user null olabilir ve denenen
     # kullanici adi ayrica username_tried alaninda metin olarak tutulur.
@@ -169,6 +194,14 @@ class LoginLog(models.Model):
     )
     ip_address = models.GenericIPAddressField("IP address", null=True, blank=True)
     user_agent = models.CharField("User agent", max_length=300, blank=True)
+    # Girisin geldigi yol (sifre / Microsoft SSO / admin). LOGIN olaylarinda
+    # anlamli; LOGOUT ve FAILED icin UNKNOWN birakilabilir.
+    login_source = models.CharField(
+        "Источник входа",
+        max_length=10,
+        choices=LoginSource.choices,
+        default=LoginSource.UNKNOWN,
+    )
     timestamp = models.DateTimeField("Timestamp", auto_now_add=True)
 
     class Meta:

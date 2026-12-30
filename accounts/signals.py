@@ -27,12 +27,21 @@ def _client_ip(request: HttpRequest) -> str | None:
 
 @receiver(user_logged_in)
 def log_login(sender: Any, request: HttpRequest, user: Any, **kwargs: Any) -> None:
-    """Write a LOGIN record when a user signs in."""
+    """Write a LOGIN record when a user signs in.
+
+    Giris kaynagi (login_source): ilgili view, login() cagrisindan ONCE
+    request._login_source'a bir LoginSource degeri koyar; burada okunur.
+    Bilinmeyen/ayarlanmamis durumda UNKNOWN."""
+    source = getattr(request, "_login_source", LoginLog.LoginSource.UNKNOWN)
+    # Gecersiz bir deger gelirse UNKNOWN'a dus.
+    if source not in LoginLog.LoginSource.values:
+        source = LoginLog.LoginSource.UNKNOWN
     LoginLog.objects.create(
         user=user,
         event_type=LoginLog.EventType.LOGIN,
         ip_address=_client_ip(request),
         user_agent=request.META.get("HTTP_USER_AGENT", "")[:300],
+        login_source=source,
     )
 
 

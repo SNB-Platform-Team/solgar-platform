@@ -1,0 +1,30 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static %}
+{# 30.12.2026: Admin 2FA (TOTP) ikinci asama. Sifre dogrulandiktan sonra, 2FA
+   acik kullanicilarda gosterilir. Kod dogrulanana kadar oturum ACILMAZ. #}
+
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static "admin/css/login.css" %}">{% endblock %}
+{% block bodyclass %}{{ block.super }} login{% endblock %}
+{% block usertools %}{% endblock %}
+{% block nav-global %}{% endblock %}
+{% block nav-sidebar %}{% endblock %}
+{% block content_title %}{% endblock %}
+{% block nav-breadcrumbs %}{% endblock %}
+
+{% block content %}
+<div id="content-main">
+<p style="margin-bottom:14px;">Введите 6-значный код из приложения-аутентификатора.</p>
+<form action="" method="post" id="otp-form">{% csrf_token %}
+  <div class="form-row">
+    <label for="id_otp_code">Код:</label>
+    <input type="text" name="otp_code" id="id_otp_code" inputmode="numeric"
+           autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="9"
+           autofocus required>
+    <input type="hidden" name="next" value="{{ next }}">
+  </div>
+  <div class="submit-row">
+    <input type="submit" value="Подтвердить">
+  </div>
+</form>
+</div>
+{% endblock %}

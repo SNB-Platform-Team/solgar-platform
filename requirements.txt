@@ -24,3 +24,5 @@ pyxlsb
 python-calamine>=0.2.3
 
 azure-storage-blob==12.23.1
+pyotp==2.9.0
+qrcode[pil]==7.4.2
